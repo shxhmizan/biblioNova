@@ -7,6 +7,7 @@ discovery still happens, then tools/call for each tool in sequence.
 """
 
 import json
+from datetime import timedelta
 from contextlib import asynccontextmanager
 
 from mcp import ClientSession, StdioServerParameters
@@ -37,12 +38,13 @@ async def parse_and_extract(raw_bib: str) -> dict:
             if required not in tool_names:
                 raise RuntimeError(f"bibtex-parser-server did not advertise tool '{required}'")
 
-        parse_result = await session.call_tool("parse_bibtex", {"content": raw_bib})
+        parse_result = await session.call_tool("parse_bibtex", {"content": raw_bib}, read_timeout_seconds=timedelta(minutes=30))
         parsed = _structured_content(parse_result)
 
         metadata_result = await session.call_tool(
             "extract_metadata",
             {"records": parsed["records"], "skipped": parsed["skipped"]},
+            read_timeout_seconds=timedelta(minutes=30),
         )
         stats = _structured_content(metadata_result)
 

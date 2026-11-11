@@ -15,10 +15,12 @@ export function UploadDropzone({
   file,
   onFileChange,
   error,
+  compact = false,
 }: {
   file: File | null;
   onFileChange: (file: File | null) => void;
   error?: string;
+  compact?: boolean;
 }) {
   const [dragActive, setDragActive] = React.useState(false);
   const [localError, setLocalError] = React.useState<string | null>(null);
@@ -48,7 +50,7 @@ export function UploadDropzone({
 
   if (file) {
     return (
-      <div className="surface-raised rounded-xl p-4">
+      <div className={cn("rounded-xl p-4", compact ? "border border-border bg-background/60" : "surface-raised")}>
         <div className="flex items-start gap-3">
           <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary shadow-[inset_0_1px_0_var(--surface-highlight)]">
             <FileText className="size-4" />
@@ -91,7 +93,8 @@ export function UploadDropzone({
           if (e.key === "Enter" || e.key === " ") inputRef.current?.click();
         }}
         className={cn(
-          "surface-inset flex cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed px-6 py-12 text-center transition-all",
+          "flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 text-center transition-colors",
+          compact ? "bg-background py-8" : "surface-inset py-12",
           dragActive ? "border-primary bg-primary/10 shadow-[inset_0_2px_8px_var(--surface-deep)]" : "border-border hover:border-primary/50 hover:bg-muted/45",
           displayError && "border-destructive/50"
         )}
@@ -104,7 +107,7 @@ export function UploadDropzone({
             Drag and drop your .bib file, or click to browse
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Exported from Web of Science
+            UTF-8 BibTeX files (.bib)
           </p>
         </div>
         <input

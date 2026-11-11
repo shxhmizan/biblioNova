@@ -14,7 +14,7 @@ from agents.llm_retry import invoke_with_retry
 from agents.nodes.common import maybe_skip
 from agents.prompts_loader import load_prompt
 from agents.state import GraphState
-from agents.text_mining_analysis import choose_n_clusters, cluster_records, embed_texts
+from agents.text_mining_analysis import choose_n_clusters, cluster_records, embed_texts, project_records
 from app.config import settings
 
 EmbedFn = Callable[[list[str]], np.ndarray]
@@ -73,6 +73,8 @@ async def text_mining_node(
     cluster_result = cluster_records(records, embeddings, n_clusters)
 
     summary = await summarize_clusters(state["goal"], cluster_result, summarize_fn)
+    # Persist coordinates with results, without sending a large point list to the LLM.
+    cluster_result["projection"] = project_records(records, embeddings, cluster_result["clusters"])
 
     await event_sink("agent_completed", "text_mining", {"n_clusters": cluster_result["n_clusters"]})
 

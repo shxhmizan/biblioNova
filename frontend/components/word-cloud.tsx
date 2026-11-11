@@ -2,165 +2,117 @@
 
 import * as React from "react";
 import { categoricalColor } from "@/lib/chart-colors";
+import { cloudHeight, layoutWordCloud, normalizeCloudWords } from "@/lib/word-cloud-layout";
+import type { WeightedWord } from "@/lib/word-cloud-layout";
 import type { SemanticCluster } from "@/lib/types";
 
-interface WeightedWord {
-  text: string;
-  weight: number;
-}
-
-interface PlacedWord extends WeightedWord {
-  x: number;
-  y: number;
-  fontSize: number;
-  color: string;
-}
-
-const MAX_WORDS = 45;
-const CLOUD_HEIGHT = 320;
-
-/**
- * Text Mining has no corpus-wide term-frequency table of its own (that's
- * Science Mapping's co-occurrence output, and Science Mapping may not have
- * even run — specialists are independently activated). So weight is derived
- * from what Text Mining does produce: a keyword's rank within each cluster's
- * top_keywords (earlier = more central to that cluster) times the cluster's
- * size (bigger cluster = more corpus weight behind its keywords).
- */
+/** Legacy sessions may contain only cluster labels. These scores describe
+ * cluster prominence, not document-level frequencies. Alphabetical keyword
+ * order must never change their weight. */
 function aggregateKeywords(clusters: SemanticCluster[]): WeightedWord[] {
-  const weight = new Map<string, number>();
-  const display = new Map<string, string>();
-
-  clusters.forEach((cluster) => {
-    cluster.top_keywords.forEach((keyword, i) => {
-      const text = keyword.trim();
-      if (!text) return;
+  const weights = new Map<string, WeightedWord>();
+  for (const cluster of clusters) {
+    const seen = new Set<string>();
+    for (const keyword of cluster.top_keywords) {
+      const text = keyword.trim().replace(/\s+/g, " ");
       const key = text.toLowerCase();
-      const rankWeight = cluster.top_keywords.length - i;
-      weight.set(key, (weight.get(key) ?? 0) + cluster.size * rankWeight);
-      if (!display.has(key)) display.set(key, text);
-    });
-  });
-
-  return [...weight.entries()]
-    .map(([key, w]) => ({ text: display.get(key)!, weight: w }))
-    .sort((a, b) => b.weight - a.weight)
-    .slice(0, MAX_WORDS);
-}
-
-function layoutWordCloud(
-  words: WeightedWord[],
-  width: number,
-  height: number,
-  mode: "light" | "dark"
-): PlacedWord[] {
-  if (words.length === 0 || width === 0) return [];
-  const ctx = document.createElement("canvas").getContext("2d");
-  if (!ctx) return [];
-
-  const maxWeight = words[0].weight;
-  const minWeight = words[words.length - 1].weight;
-  const fontSizeFor = (w: number) => {
-    if (maxWeight === minWeight) return 26;
-    const t = (w - minWeight) / (maxWeight - minWeight);
-    return 13 + Math.pow(t, 0.6) * 46;
-  };
-
-  const placedBoxes: { x0: number; y0: number; x1: number; y1: number }[] = [];
-  const result: PlacedWord[] = [];
-  const cx = width / 2;
-  const cy = height / 2;
-  const maxRadius = Math.max(width, height) * 0.75;
-
-  words.forEach((w, i) => {
-    const fontSize = fontSizeFor(w.weight);
-    ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`;
-    const boxW = ctx.measureText(w.text).width + 8;
-    const boxH = fontSize * 1.15;
-
-    let x = cx - boxW / 2;
-    let y = cy - boxH / 2;
-    for (let radius = 0, angle = 0; radius < maxRadius; radius += 2.4, angle += 0.32) {
-      const tryX = cx + radius * Math.cos(angle) - boxW / 2;
-      const tryY = cy + radius * Math.sin(angle) * 0.72 - boxH / 2;
-      const box = { x0: tryX, y0: tryY, x1: tryX + boxW, y1: tryY + boxH };
-      const collides = placedBoxes.some(
-        (p) => box.x0 < p.x1 + 3 && box.x1 > p.x0 - 3 && box.y0 < p.y1 + 3 && box.y1 > p.y0 - 3
-      );
-      const inBounds = box.x0 >= 0 && box.x1 <= width && box.y0 >= 0 && box.y1 <= height;
-      if (!collides && inBounds) {
-        x = tryX;
-        y = tryY;
-        break;
-      }
+      if (!text || seen.has(key)) continue;
+      seen.add(key);
+      const previous = weights.get(key);
+      weights.set(key, { text: previous?.text ?? text, weight: (previous?.weight ?? 0) + cluster.size });
     }
-    placedBoxes.push({ x0: x, y0: y, x1: x + boxW, y1: y + boxH });
-    result.push({ ...w, x, y, fontSize, color: categoricalColor(i % 8, mode) });
-  });
-
-  return result;
+  }
+  return normalizeCloudWords([...weights.values()]);
 }
 
-export function WordCloud({
-  clusters,
-  mode,
-}: {
+export function WordCloud({ clusters, mode, terms }: {
   clusters: SemanticCluster[];
   mode: "light" | "dark";
+  terms?: { term: string; document_frequency: number }[];
 }) {
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const [width, setWidth] = React.useState(0);
-
-  const words = React.useMemo(() => aggregateKeywords(clusters), [clusters]);
+  const [surface, setSurface] = React.useState({ width: 0, fontFamily: "sans-serif", fontRevision: 0 });
+  const frequencies = React.useMemo(() => normalizeCloudWords(
+    (terms ?? []).map(term => ({ text: term.term, weight: term.document_frequency })),
+  ), [terms]);
+  const hasFrequencies = frequencies.length > 0;
+  const words = React.useMemo(() => hasFrequencies ? frequencies : aggregateKeywords(clusters),
+    [hasFrequencies, frequencies, clusters]);
+  const sourceLabel = hasFrequencies ? "document frequency" : "cluster prominence";
+  const isEmpty = words.length === 0;
 
   React.useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (entry) setWidth(entry.contentRect.width);
-    });
+    let active = true;
+    let frame = 0;
+    const measure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (!active) return;
+        const width = Math.max(0, Math.floor(el.getBoundingClientRect().width) - 32);
+        const fontFamily = getComputedStyle(el).fontFamily;
+        setSurface(previous => previous.width === width && previous.fontFamily === fontFamily
+          ? previous : { ...previous, width, fontFamily });
+      });
+    };
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+    const fontsLoaded = () => {
+      if (!active) return;
+      setSurface(previous => ({ ...previous, fontRevision: previous.fontRevision + 1 }));
+      measure();
+    };
+    document.fonts.ready.then(fontsLoaded);
+    document.fonts.addEventListener("loadingdone", fontsLoaded);
+    measure();
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", fontsLoaded);
+    };
+  }, [isEmpty]);
 
-  // Canvas measureText isn't available during SSR — layout resolves to []
-  // there and recomputes for real once `width` updates from the
-  // ResizeObserver on the client.
+  const height = cloudHeight(surface.width, words.length);
   const placed = React.useMemo(() => {
-    if (typeof document === "undefined") return [];
-    return layoutWordCloud(words, width, CLOUD_HEIGHT, mode);
-  }, [words, width, mode]);
+    if (typeof document === "undefined" || !surface.width || !surface.fontRevision) return [];
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) return [];
+    return layoutWordCloud(words, surface.width, height, (text, fontSize) => {
+      ctx.font = "700 " + fontSize + "px " + surface.fontFamily;
+      return ctx.measureText(text).width;
+    });
+  }, [words, surface, height]);
 
-  if (words.length === 0) {
-    return (
-      <div className="flex h-64 items-center justify-center rounded-lg border border-dashed bg-muted/20 text-sm text-muted-foreground">
-        No keyword data available.
-      </div>
-    );
-  }
+  if (isEmpty) return (
+    <div className="flex h-40 items-center justify-center rounded-lg border border-dashed bg-muted/20 text-sm text-muted-foreground">
+      No keyword data available.
+    </div>
+  );
 
   return (
-    <div
-      ref={containerRef}
-      className="surface-raised relative overflow-hidden rounded-xl"
-      style={{ height: CLOUD_HEIGHT }}
-    >
+    <div ref={containerRef} className="surface-raised overflow-hidden rounded-xl p-4" data-word-cloud>
       <span className="sr-only">
-        Keyword frequency, most to least prominent: {words.map((w) => w.text).join(", ")}.
+        {hasFrequencies ? "Keywords by document frequency" : "Cluster keywords by prominence"}:
+        {words.map(word => word.text + " (" + word.weight + ")").join(", ")}.
       </span>
-      <div aria-hidden="true" className="absolute inset-0">
-        {placed.map((w) => (
-          <span
-            key={w.text}
-            className="absolute font-bold leading-none whitespace-nowrap"
-            style={{ left: w.x, top: w.y, fontSize: w.fontSize, color: w.color }}
-            title={w.text}
-          >
-            {w.text}
+      <div className="relative" style={{ height }} data-cloud-canvas aria-hidden="true">
+        {placed.map((word, i) => (
+          <span key={word.text}
+            className="absolute whitespace-nowrap font-bold"
+            style={{ left: word.x, top: word.y, fontSize: word.fontSize,
+              lineHeight: 1.08, color: categoricalColor(i % 8, mode) }}
+            title={hasFrequencies ? word.text + ": " + word.weight + " documents"
+              : word.text + ": cluster prominence " + word.weight}>
+            {word.text}
           </span>
         ))}
       </div>
+      <p className="mt-3 text-xs text-muted-foreground" role="status">
+        {placed.length} of {words.length} terms placed · {sourceLabel}
+        {!hasFrequencies && " · full keyword counts unavailable for this analysis"}
+      </p>
     </div>
   );
 }

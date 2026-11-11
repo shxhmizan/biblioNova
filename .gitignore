@@ -29,6 +29,9 @@ docker-compose.override.yml
 .vscode/
 .idea/
 
+# Local agent skills
+.agents/skills/
+
 # Alembic local
 backend/*.db
 backend/*.sqlite3

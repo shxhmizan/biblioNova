@@ -16,7 +16,7 @@ import { hasSeenWelcome, markWelcomeSeen } from "@/lib/onboarding";
 const SLIDES = [
   {
     icon: Sparkles,
-    title: "Welcome to BiblioAgent",
+    title: "Welcome to BiblioNova",
     description:
       "An agentic AI system that automates bibliometric analysis. Upload a BibTeX dataset, describe your research goal in plain language, and a multi-agent system does the rest.",
   },

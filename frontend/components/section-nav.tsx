@@ -8,8 +8,8 @@ export interface SectionNavItem {
 
 export function SectionNav({ items }: { items: SectionNavItem[] }) {
   return (
-    <div className="sticky top-0 z-10 -mx-4 overflow-x-auto border-b border-border bg-card/80 px-4 shadow-[inset_0_-1px_0_var(--surface-highlight)] backdrop-blur-xl md:-mx-6 md:px-6">
-      <nav className="flex w-max min-w-full gap-1.5 py-2.5">
+    <div className="sticky top-0 z-10 w-full min-w-0 overflow-x-auto border-b border-border bg-card/80 px-4 shadow-[inset_0_-1px_0_var(--surface-highlight)] backdrop-blur-xl md:px-6">
+      <nav aria-label="Analysis sections" className="flex w-max min-w-full gap-1.5 py-2.5">
         {items.map((item) =>
           item.disabled ? (
             <span

@@ -1,4 +1,5 @@
 import { Topbar } from "@/components/layout/topbar";
+import { BrandLogo } from "@/components/brand-logo";
 
 const AGENTS = [
   { name: "Coordinator", description: "Interprets the research goal and selectively activates specialists." },
@@ -16,7 +17,7 @@ export default function AboutPage() {
       <div className="mx-auto max-w-2xl space-y-8 px-4 py-10 md:px-6">
         <div>
           <span className="text-[10px] font-semibold tracking-[0.16em] text-primary uppercase">The instrument</span>
-          <h1 className="mt-2 text-3xl font-semibold tracking-[-0.035em]">BiblioAgent</h1>
+          <h1 className="mt-3"><BrandLogo className="origin-left scale-125 my-3" /></h1>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
             Agentic AI System with Model Context Protocol (MCP)-Based Integration for Automated
             Bibliometric Analysis — a Final Year Project at Universiti Teknologi MARA.
@@ -27,7 +28,7 @@ export default function AboutPage() {
           <h2 className="mb-3 text-base font-semibold text-foreground">Why it&apos;s different</h2>
           <p className="text-sm leading-6 text-muted-foreground">
             Fixed-pipeline bibliometric tools like VOSviewer run the same analysis regardless of
-            what you&apos;re trying to learn. BiblioAgent&apos;s Coordinator interprets your research goal
+            what you&apos;re trying to learn. BiblioNova&apos;s Coordinator interprets your research goal
             and selectively activates only the specialists it needs — different goals produce
             different execution paths, not just different filters on the same output.
           </p>

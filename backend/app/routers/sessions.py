@@ -13,10 +13,56 @@ from app.schemas import (
     SessionDetailResponse,
     SessionListItemResponse,
     SessionRenameRequest,
+    SessionDraftResponse,
+    SessionDraftUpdate,
 )
 from app.services.mcp_tools import parse_and_extract
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
+
+
+def _editable_draft(session_id: str, db: DBSession) -> AnalysisSession:
+    session = db.get(AnalysisSession, session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.status not in {"uploaded", "awaiting_selection"}:
+        raise HTTPException(status_code=409, detail="Only draft sessions can be edited")
+    return session
+
+
+@router.get("/{session_id}/draft", response_model=SessionDraftResponse)
+def get_session_draft(session_id: str, db: DBSession = Depends(get_db)) -> AnalysisSession:
+    return _editable_draft(session_id, db)
+
+
+@router.patch("/{session_id}/draft", response_model=SessionDraftResponse)
+async def update_session_draft(
+    session_id: str, body: SessionDraftUpdate, db: DBSession = Depends(get_db)
+) -> AnalysisSession:
+    session = _editable_draft(session_id, db)
+    if not body.name.strip():
+        raise HTTPException(status_code=400, detail="Enter a session name")
+    parsed = None
+    if body.raw_bib.strip():
+        parsed = await parse_and_extract(body.raw_bib)
+        if not parsed["records"]:
+            raise HTTPException(status_code=400, detail="No valid BibTeX records found; your draft was not changed")
+    elif session.raw_bib.strip():
+        raise HTTPException(status_code=400, detail="The dataset cannot be empty; replace it with a valid BibTeX file")
+    values = {"name": body.name.strip(), "goal": body.goal.strip(), "filename": body.filename}
+    if parsed:
+        values.update(raw_bib=body.raw_bib, parsed_records=parsed["records"], corpus_stats=parsed["corpus_stats"], status="uploaded")
+    changed = db.query(AnalysisSession).filter(
+        AnalysisSession.id == session_id,
+        AnalysisSession.status.in_(["uploaded", "awaiting_selection"]),
+        AnalysisSession.updated_at == body.updated_at,
+    ).update(values, synchronize_session=False)
+    if not changed:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This draft changed or started running. Reload it before saving again.")
+    db.commit()
+    db.refresh(session)
+    return session
 
 
 @router.post("", response_model=SessionCreateResponse, status_code=201)

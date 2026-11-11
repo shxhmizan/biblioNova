@@ -20,6 +20,7 @@ from app.schemas import (
     AcquisitionConfirmRequest,
     AcquisitionSearchRequest,
     AcquisitionSearchResponse,
+    CorpusStats,
     SessionCreateResponse,
 )
 from app.services.data_acquisition import run_search
@@ -67,6 +68,8 @@ async def search_papers(
 
     session.sources_used = result["sources_used"]
     session.results_retrieved = result["results_retrieved"]
+    # Retain the acquired corpus so an unfinished search can be edited later.
+    session.raw_bib = "\n\n".join(c["bibtex_entry"] for c in result["candidates"])
     session.status = (
         "needs_clarification" if result["clarification_message"] else "awaiting_selection"
     )
@@ -83,10 +86,7 @@ async def search_papers(
     )
 
 
-@router.post("/{session_id}/confirm-search", response_model=SessionCreateResponse)
-async def confirm_search(
-    session_id: str, body: AcquisitionConfirmRequest, db: DBSession = Depends(get_db)
-) -> AnalysisSession:
+def _awaiting_search(session_id: str, db: DBSession) -> AnalysisSession:
     session = db.get(AnalysisSession, session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -96,9 +96,35 @@ async def confirm_search(
         raise HTTPException(
             status_code=409, detail=f"Session is not awaiting selection (status={session.status})"
         )
+    return session
 
-    raw_bib = "\n\n".join(r.bibtex_entry for r in body.selected)
+
+async def _combined_corpus(body: AcquisitionConfirmRequest) -> tuple[str, dict]:
+    raw_bib = "\n\n".join(
+        [r.bibtex_entry for r in body.selected]
+        + ([body.additional_bibtex] if body.additional_bibtex.strip() else [])
+    )
     parsed = await parse_and_extract(raw_bib)
+    if not parsed["records"]:
+        raise HTTPException(status_code=400, detail="The combined corpus contains no valid BibTeX records")
+    return raw_bib, parsed
+
+
+@router.post("/{session_id}/preview-search", response_model=CorpusStats)
+async def preview_search(
+    session_id: str, body: AcquisitionConfirmRequest, db: DBSession = Depends(get_db)
+) -> dict:
+    _awaiting_search(session_id, db)
+    _, parsed = await _combined_corpus(body)
+    return parsed["corpus_stats"]
+
+
+@router.post("/{session_id}/confirm-search", response_model=SessionCreateResponse)
+async def confirm_search(
+    session_id: str, body: AcquisitionConfirmRequest, db: DBSession = Depends(get_db)
+) -> AnalysisSession:
+    session = _awaiting_search(session_id, db)
+    raw_bib, parsed = await _combined_corpus(body)
 
     session.goal = body.goal
     session.raw_bib = raw_bib

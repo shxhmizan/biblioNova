@@ -11,6 +11,7 @@ step (app/services/mcp_tools.py) also runs outside the graph.
 import asyncio
 import json
 import time
+from datetime import timedelta
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
@@ -20,6 +21,7 @@ from mcp.types import CallToolResult
 
 from agents.events import EventSink, noop_sink
 from app.mcp_registry import stdio_params
+from mcp_servers.data_acquisition.sources import OPENALEX_MAX_RESULTS, ARXIV_MAX_RESULTS
 
 MIN_RESULTS = 5
 
@@ -79,7 +81,7 @@ async def run_search(
         async def _call_source(tool_name: str, source_label: str, args: dict) -> list[dict]:
             started = time.monotonic()
             try:
-                result = await session.call_tool(tool_name, args)
+                result = await session.call_tool(tool_name, args, read_timeout_seconds=timedelta(minutes=30))
                 raw = _structured_content(result)
                 # FastMCP wraps a bare list[dict] return as {"result": [...]}
                 # (structured tool output must be a JSON object per the MCP
@@ -100,20 +102,21 @@ async def run_search(
                     "result_count": len(records) if isinstance(records, list) else 0,
                 },
             )
-            return records if isinstance(records, list) else []
+            return records[:args["max_results"]] if isinstance(records, list) else []
 
         # Split the total budget across sources at the call site rather than
         # truncating the merged list afterwards -- truncating post-merge
         # would silently favor whichever source happens to be concatenated
         # first and could drop a source's results entirely.
-        per_source_max = max(1, max_results // 2)
+        openalex_budget = min(OPENALEX_MAX_RESULTS, (max_results + 1) // 2)
+        arxiv_budget = min(ARXIV_MAX_RESULTS, max_results - openalex_budget)
         openalex_records, arxiv_records = await asyncio.gather(
             _call_source(
                 "search_openalex",
                 "openalex",
                 {
                     "query": query,
-                    "max_results": per_source_max,
+                    "max_results": openalex_budget,
                     "year_from": year_from,
                     "year_to": year_to,
                 },
@@ -123,12 +126,26 @@ async def run_search(
                 "arxiv",
                 {
                     "query": query,
-                    "max_results": per_source_max,
+                    "max_results": arxiv_budget,
                     "year_from": year_from,
                     "year_to": year_to,
                 },
             ),
         )
+
+        # Reallocate unused quota if one source has few matches or is unavailable.
+        if len(openalex_records) < openalex_budget and len(arxiv_records) >= arxiv_budget:
+            target = min(ARXIV_MAX_RESULTS, max_results - len(openalex_records))
+            if target > arxiv_budget:
+                expanded = await _call_source("search_arxiv", "arxiv", {"query": query, "max_results": target, "year_from": year_from, "year_to": year_to})
+                if len(expanded) > len(arxiv_records):
+                    arxiv_records = expanded
+        elif len(arxiv_records) < arxiv_budget and len(openalex_records) >= openalex_budget:
+            target = min(OPENALEX_MAX_RESULTS, max_results - len(arxiv_records))
+            if target > openalex_budget:
+                expanded = await _call_source("search_openalex", "openalex", {"query": query, "max_results": target, "year_from": year_from, "year_to": year_to})
+                if len(expanded) > len(openalex_records):
+                    openalex_records = expanded
 
         sources_used = []
         if openalex_records:
@@ -139,7 +156,7 @@ async def run_search(
         merged = openalex_records + arxiv_records
 
         started = time.monotonic()
-        bibtex_result = await session.call_tool("to_bibtex", {"records": merged})
+        bibtex_result = await session.call_tool("to_bibtex", {"records": merged}, read_timeout_seconds=timedelta(minutes=30))
         bibtex_data = _structured_content(bibtex_result)
         duration = time.monotonic() - started
         await event_sink(
@@ -152,7 +169,7 @@ async def run_search(
             },
         )
 
-    candidates = bibtex_data.get("records", [])
+    candidates = bibtex_data.get("records", [])[:max_results]
     results_retrieved = len(candidates)
 
     if results_retrieved < MIN_RESULTS:

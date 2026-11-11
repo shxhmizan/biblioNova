@@ -63,6 +63,27 @@ class SessionRenameRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
 
 
+class SessionDraftResponse(BaseModel):
+    id: str
+    name: str
+    filename: str
+    goal: str
+    raw_bib: str
+    status: str
+    corpus_stats: dict
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SessionDraftUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    goal: str = Field(max_length=2000)
+    filename: str = Field(min_length=1, max_length=255)
+    raw_bib: str = Field(max_length=100_000_000)
+    updated_at: datetime
+
+
 class AgentEventResponse(BaseModel):
     event_type: str
     agent_name: str | None
@@ -102,6 +123,45 @@ class ChatMessageResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+# ---- Reviewed reports ----
+
+class ReportDraftResponse(BaseModel):
+    id: str
+    session_id: str
+    title: str
+    author: str
+    content: dict[str, str]
+    included_sections: list[str]
+    available_sections: list[str]
+    revision: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReportDraftUpdateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=500)
+    author: str = Field(default="", max_length=255)
+    content: dict[str, str]
+    included_sections: list[str]
+    revision: int = Field(..., ge=1)
+
+
+class ReportRewriteRequest(BaseModel):
+    section: str = Field(..., min_length=1, max_length=64)
+    text: str = Field(..., min_length=1, max_length=20000)
+
+
+class ReportRewriteResponse(BaseModel):
+    section: str
+    suggestion: str
+
+
+class ReportExportResponse(BaseModel):
+    revision: int
+    page_count: int
+    url: str
+
+
 # ---- Agentic Search (Data Acquisition) ----
 
 
@@ -109,7 +169,7 @@ class AcquisitionSearchRequest(BaseModel):
     query: str = Field(..., min_length=3, max_length=500)
     year_from: int | None = Field(None, ge=1900, le=2100)
     year_to: int | None = Field(None, ge=1900, le=2100)
-    max_results: int = Field(100, ge=5, le=500)
+    max_results: int = Field(100, ge=5, le=40_000)
 
 
 class AcquisitionCandidate(BaseModel):
@@ -144,3 +204,4 @@ class SelectedRecord(BaseModel):
 class AcquisitionConfirmRequest(BaseModel):
     goal: str = Field(..., min_length=1)
     selected: list[SelectedRecord] = Field(..., min_length=1)
+    additional_bibtex: str = Field(default="", max_length=10_000_000)

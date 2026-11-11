@@ -167,8 +167,11 @@ def test_single_specialist_round_trip(client, monkeypatch):
     skipped = {e["agent_name"] for e in events if e["event_type"] == "agent_skipped"}
     assert skipped == {"science_mapping", "text_mining"}
 
-    report_response = client.get(f"/sessions/{session_id}/report")
-    assert report_response.status_code == 200
+    draft = client.post(f"/sessions/{session_id}/report/draft")
+    assert draft.status_code == 200
+    exported = client.post(f"/sessions/{session_id}/report/export?revision={draft.json()['revision']}")
+    assert exported.status_code == 200
+    report_response = client.get(exported.json()["url"])
     assert report_response.headers["content-type"] == "application/pdf"
     assert report_response.content[:4] == b"%PDF"
 
@@ -242,6 +245,9 @@ def test_all_specialists_activated_round_trip(client, monkeypatch):
     events = client.get(f"/sessions/{session_id}/events").json()
     assert not any(e["event_type"] == "agent_skipped" for e in events)
 
-    report_response = client.get(f"/sessions/{session_id}/report")
-    assert report_response.status_code == 200
+    draft = client.post(f"/sessions/{session_id}/report/draft")
+    assert draft.status_code == 200
+    exported = client.post(f"/sessions/{session_id}/report/export?revision={draft.json()['revision']}")
+    assert exported.status_code == 200
+    report_response = client.get(exported.json()["url"])
     assert report_response.content[:4] == b"%PDF"

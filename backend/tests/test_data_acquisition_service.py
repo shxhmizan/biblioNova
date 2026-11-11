@@ -128,3 +128,42 @@ async def test_run_search_deduplicates_across_sources(monkeypatch):
     # 5 openalex + 1 arxiv = 6 raw records, but the arxiv one shares a DOI
     # with "Shared Paper" -- exactly one should be deduped away.
     assert result["results_retrieved"] == 5
+
+
+async def test_search_reallocates_budget_to_available_source(monkeypatch):
+    calls = []
+    async def unavailable(query, max_results=50, **kwargs): return []
+    async def available(query, max_results=50, **kwargs):
+        calls.append(max_results)
+        return [_make_record(f"Available paper {i}", source="arxiv") for i in range(max_results)]
+    monkeypatch.setattr(data_acquisition_server.sources, "search_openalex", unavailable)
+    monkeypatch.setattr(data_acquisition_server.sources, "search_arxiv", available)
+    result = await run_search("research", None, None, 11, session_factory=_in_process_session_factory)
+    assert calls == [5, 11]
+    assert result["results_retrieved"] == 11
+    assert result["sources_used"] == ["arxiv"]
+
+
+async def test_search_honours_odd_target_without_dropping_the_last_slot(monkeypatch):
+    async def source(query, max_results=50, **kwargs):
+        return [_make_record(f"OpenAlex {i}") for i in range(max_results)]
+    async def arxiv(query, max_results=50, **kwargs):
+        return [_make_record(f"arxiv {i}", source="arxiv") for i in range(max_results)]
+    monkeypatch.setattr(data_acquisition_server.sources, "search_openalex", source)
+    monkeypatch.setattr(data_acquisition_server.sources, "search_arxiv", arxiv)
+    result = await run_search("research", None, None, 11, session_factory=_in_process_session_factory)
+    assert result["results_retrieved"] == 11
+
+
+async def test_maximum_search_allocates_supported_source_windows(monkeypatch):
+    calls = {}
+    async def openalex(query, max_results=50, **kwargs):
+        calls["openalex"] = max_results
+        return []
+    async def arxiv(query, max_results=50, **kwargs):
+        calls["arxiv"] = max_results
+        return []
+    monkeypatch.setattr(data_acquisition_server.sources, "search_openalex", openalex)
+    monkeypatch.setattr(data_acquisition_server.sources, "search_arxiv", arxiv)
+    await run_search("research", None, None, 40_000, session_factory=_in_process_session_factory)
+    assert calls == {"openalex": 10_000, "arxiv": 30_000}

@@ -45,6 +45,7 @@ class Recommendation(BaseModel):
     topic: str
     rationale: str
     suggested_methodology: str
+    necessity_points: list[str] = Field(default_factory=list, min_length=3, max_length=3)
 
 
 class RecommendationSet(BaseModel):

@@ -31,8 +31,11 @@ const LABEL_MAX_CHARS = 26;
  * rendered radius as sqrt(val) * nodeRelSize, and the collision force needs
  * that same radius (plus a little breathing room) to actually stop circles
  * from overlapping rather than just fighting the charge force. */
-function nodeRadius(val: number): number {
-  return Math.sqrt(val) * NODE_REL_SIZE + 2;
+export function nodeRadius(value: number, maxValue: number): number {
+  // Screen-independent graph radius, bounded so a very frequent keyword does
+  // not hide its neighbours. The same function drives drawing, collisions and
+  // pointer hit areas.
+  return 4 + Math.sqrt(Math.max(0, value) / Math.max(1, maxValue)) * 14;
 }
 
 function truncateLabel(label: string, max = LABEL_MAX_CHARS): string {
@@ -85,7 +88,6 @@ export function NetworkGraph({
   }, [fullscreen]);
 
   const maxVal = Math.max(1, ...nodes.map((n) => n.value));
-  const nodeVal = React.useCallback((v: number) => 4 + (v / maxVal) * 22, [maxVal]);
 
   // Must stay referentially stable across renders triggered by purely
   // internal state (dims, fullscreen) — otherwise every such render hands
@@ -122,7 +124,7 @@ export function NetworkGraph({
   /* eslint-disable @typescript-eslint/no-explicit-any */
   const drawNode = React.useCallback(
     (node: any, ctx: CanvasRenderingContext2D, globalScale: number) => {
-      const r = Math.sqrt(node.val ?? 1) * NODE_REL_SIZE;
+      const r = nodeRadius(node.value ?? 0, maxVal);
       ctx.beginPath();
       ctx.arc(node.x, node.y, r, 0, 2 * Math.PI, false);
       ctx.fillStyle = categoricalColor(node.cluster ?? 0, mode);
@@ -131,25 +133,26 @@ export function NetworkGraph({
       ctx.strokeStyle = mode === "dark" ? "rgba(9,10,14,0.55)" : "rgba(255,255,255,0.9)";
       ctx.stroke();
 
-      const fontSize = Math.max(3.6, Math.min(6.4, 3 + r * 0.28));
+      // Divide by zoom so important labels remain readable in screen pixels.
+      const fontSize = Math.max(11 / globalScale, Math.min(15 / globalScale, (8 + r * 0.32) / globalScale));
       ctx.font = `${r > 10 ? 700 : 500} ${fontSize}px Inter, system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
       ctx.fillStyle = mode === "dark" ? "#e7e9ee" : "#1c1f26";
       ctx.fillText(truncateLabel(node.label), node.x, node.y + r + 1);
     },
-    [mode]
+    [maxVal, mode]
   );
 
   const paintPointerArea = React.useCallback(
     (node: any, color: string, ctx: CanvasRenderingContext2D) => {
-      const r = Math.sqrt(node.val ?? 1) * NODE_REL_SIZE;
+      const r = nodeRadius(node.value ?? 0, maxVal);
       ctx.fillStyle = color;
       ctx.beginPath();
       ctx.arc(node.x, node.y, r, 0, 2 * Math.PI, false);
       ctx.fill();
     },
-    []
+    [maxVal]
   );
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -169,12 +172,12 @@ export function NetworkGraph({
     // into a tight blob — it looks spread out mid-simulation and only
     // reveals the collapse once it actually reaches equilibrium. Weak
     // links + strong charge keeps repulsion dominant at rest.
-    fg.d3Force("charge")?.strength(-320);
-    fg.d3Force("link")?.distance(90).strength(0.18);
+    fg.d3Force("charge")?.strength(-130);
+    fg.d3Force("link")?.distance(70).strength(0.28);
     /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
-    fg.d3Force("collide", forceCollide((n: any) => nodeRadius(n.val ?? 1)));
+    fg.d3Force("collide", forceCollide((n: any) => nodeRadius(n.value ?? 0, maxVal) + 4));
     fg.d3ReheatSimulation();
-  }, []);
+  }, [maxVal]);
 
   // If the dataset changes after the initial mount (forces are already
   // configured by then), just reheat rather than re-registering forces.
@@ -252,11 +255,11 @@ export function NetworkGraph({
         // {id,x,y,...} node/link shapes, not our own NetworkNode/NetworkLink —
         // these accessors receive exactly what we passed into graphData above.
         /* eslint-disable @typescript-eslint/no-explicit-any */
-        nodeLabel={(n: any) => `${n.label} — frequency ${n.value}`}
-        nodeVal={(n: any) => nodeVal(n.value)}
+        nodeLabel={(n: any) => `${n.label} — ${n.value}`}
+        nodeVal={(n: any) => n.value}
         nodeCanvasObject={drawNode}
         nodePointerAreaPaint={paintPointerArea}
-        linkWidth={(l: any) => Math.max(0.6, Math.sqrt(l.weight) * 0.55)}
+        linkWidth={(l: any) => Math.min(3.5, Math.max(0.8, Math.sqrt(l.weight) * 0.55))}
         /* eslint-enable @typescript-eslint/no-explicit-any */
         linkColor={() => (mode === "dark" ? "rgba(255,255,255,0.28)" : "rgba(11,11,11,0.24)")}
         backgroundColor="rgba(0,0,0,0)"

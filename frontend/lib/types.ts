@@ -114,6 +114,17 @@ export interface SessionListItem {
   created_at: string;
 }
 
+export interface SessionDraft {
+  id: string;
+  name: string;
+  filename: string;
+  goal: string;
+  raw_bib: string;
+  status: string;
+  corpus_stats: Partial<CorpusStats>;
+  updated_at: string;
+}
+
 export type AgentEventType =
   | "agent_started"
   | "agent_skipped"
@@ -204,6 +215,8 @@ export interface CoOccurrenceAnalysis {
   nodes: CoOccurrenceNode[];
   edges: GraphEdge[];
   clusters: number;
+  normalization?: string;
+  keyword_frequencies?: { terms: { term: string; document_frequency: number; source: string }[]; documents_with_terms: number; term_source: string };
 }
 
 export interface CocitationNode {
@@ -236,6 +249,19 @@ export interface SemanticCluster {
 export interface TextMiningResult {
   n_clusters: number;
   clusters: SemanticCluster[];
+  projection?: {
+    method: "pca";
+    explained_variance_ratio: number[];
+    points: EmbeddingPoint[];
+  };
+}
+
+export interface EmbeddingPoint {
+  record_id: string;
+  title: string;
+  cluster_id: number;
+  x: number;
+  y: number;
 }
 
 export type GapConfidence = "high" | "medium";
@@ -258,6 +284,7 @@ export interface Recommendation {
   topic: string;
   rationale: string;
   suggested_methodology: string;
+  necessity_points?: string[];
 }
 
 export interface ResearchAdvisorResult {
@@ -279,6 +306,12 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   created_at: string;
+}
+
+export interface ReportDraft {
+  id: string; session_id: string; title: string; author: string;
+  content: Record<string, string>; included_sections: string[];
+  available_sections: string[]; revision: number; created_at: string; updated_at: string;
 }
 
 // ---- Agentic Search (Data Acquisition) ----
@@ -304,6 +337,14 @@ export interface AcquisitionSearchParams {
   year_from?: number;
   year_to?: number;
   max_results?: number;
+}
+
+export interface GoalSuggestionResponse {
+  suggestions: { title: string; goal: string; reason: string; supporting_record_ids: string[] }[];
+  record_count: number;
+  sampled_count: number;
+  abstracts_available: number;
+  skipped_count: number;
 }
 
 export interface AcquisitionSearchResult {
