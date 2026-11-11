@@ -2,7 +2,7 @@
 
 from agents.graph import build_graph
 from app.db import SessionLocal
-from app.models import AnalysisResult, AnalysisSession, Report
+from app.models import AnalysisResult, AnalysisSession
 from app.services.events import make_db_event_sink
 
 
@@ -50,15 +50,6 @@ async def run_analysis(session_id: str) -> None:
         session.executive_summary = summaries.get("insights_reporting") or " ".join(
             summaries.values()
         )
-
-        if final_state.get("report_pdf") is not None:
-            db.add(
-                Report(
-                    session_id=session_id,
-                    pdf_bytes=final_state["report_pdf"],
-                    page_count=final_state["report_page_count"],
-                )
-            )
 
         if final_state.get("error"):
             session.error_message = final_state["error"]

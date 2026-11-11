@@ -94,15 +94,26 @@ class AnalysisResult(Base):
 
 
 class Report(Base):
-    """Generated PDF report for a session — one per session."""
+    """Editable, revisioned report draft and its cached reviewed PDF."""
 
     __tablename__ = "reports"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     session_id: Mapped[str] = mapped_column(ForeignKey("sessions.id"), unique=True)
-    pdf_bytes: Mapped[bytes] = mapped_column(LargeBinary)
-    page_count: Mapped[int] = mapped_column(Integer)
+    # ``content`` deliberately contains presentation text only.  Source analysis
+    # data remains immutable in AnalysisResult and is never edited through a report.
+    title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    author: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    content: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    included_sections: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    pdf_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pdf_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now
+    )
 
     session: Mapped[AnalysisSession] = relationship(back_populates="report")
 

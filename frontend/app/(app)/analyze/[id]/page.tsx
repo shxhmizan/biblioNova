@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { use } from "react";
+import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   BarChart3,
@@ -9,7 +10,6 @@ import {
   CalendarRange,
   ChevronDown,
   ChevronUp,
-  Download,
   FileText,
   Users,
 } from "lucide-react";
@@ -42,7 +42,6 @@ import {
   CitationsBarChart,
 } from "@/components/charts/publication-trend-chart";
 import { ClusterScatterChart } from "@/components/charts/cluster-scatter-chart";
-import { generateScatterPoints } from "@/lib/mock/clusters";
 import { CLUSTER_THEMES as SCIENCE_MAPPING_CLUSTER_LABELS } from "@/lib/mock/network";
 import { MOCK_CHAT_PAIRS } from "@/lib/mock/chat";
 import { assignClustersByComponent } from "@/lib/graph-cluster";
@@ -64,8 +63,7 @@ const SECTIONS = [
   { id: "trends", label: "Publication Trends", agent: "bibliometric_analyst" },
   { id: "science-mapping", label: "Science Mapping", agent: "science_mapping" },
   { id: "clusters", label: "Semantic Clusters", agent: "text_mining" },
-  { id: "gaps", label: "Research Gaps" },
-  { id: "recommendations", label: "Recommendations" },
+  { id: "gaps", label: "Gaps & Future Research" },
   { id: "report", label: "Report" },
   { id: "activity-log", label: "Activity Log" },
 ] as const;
@@ -96,14 +94,9 @@ const TOUR_STEPS: TourStep[] = [
   },
   {
     id: "gaps",
-    title: "Research gaps",
+    title: "Gaps & future research",
     description:
-      "Gaps the Insights & Reporting agent identified, each backed by evidence and a confidence rating.",
-  },
-  {
-    id: "recommendations",
-    title: "Recommendations",
-    description: "Future research topics the Research Advisor mapped 1:1 to each gap.",
+      "Each evidence-backed gap is paired with a research recommendation, three reasons to investigate it, and a suggested methodology.",
   },
   {
     id: "report",
@@ -119,6 +112,7 @@ const TOUR_STEPS: TourStep[] = [
 
 export default function ResultsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const router = useRouter();
   const { resolvedTheme } = useTheme();
   const mode: "light" | "dark" = resolvedTheme === "light" ? "light" : "dark";
 
@@ -161,12 +155,17 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
   const insights = resultByAgent.insights_reporting as InsightsReportingResult | undefined;
   const advisor = resultByAgent.research_advisor as ResearchAdvisorResult | undefined;
 
-  const gapById = new Map((insights?.gaps ?? []).map((g) => [g.id, g]));
-  const reportUrl = api.getReportUrl(id);
+  const recommendationsByGap = new Map((advisor?.recommendations ?? []).map((rec) => [rec.addresses_gap_id, rec]));
+  const gapIds = new Set((insights?.gaps ?? []).map((gap) => gap.id));
+  const unpairedRecommendations = (advisor?.recommendations ?? []).filter((rec) => !gapIds.has(rec.addresses_gap_id));
 
   async function handleRename(name: string) {
     const updated = await api.renameSession(id, name);
     setSession(updated);
+  }
+  async function openReport() {
+    await api.prepareReport(id);
+    router.push(`/analyze/${id}/report`);
   }
 
   return (
@@ -389,19 +388,33 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
             <div className="space-y-6">
               <div>
                 <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Keyword frequency
+                  Keyword overview
                 </h3>
-                <WordCloud clusters={textMining.clusters} mode={mode} />
+                <WordCloud
+                  clusters={textMining.clusters}
+                  mode={mode}
+                  terms={scienceMapping?.co_occurrence_analysis?.keyword_frequencies?.terms
+                    ?? scienceMapping?.co_occurrence_analysis?.nodes.map(node => ({
+                      term: node.label, document_frequency: node.frequency,
+                    }))}
+                />
               </div>
               <div className="surface-raised rounded-xl p-4">
                 <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Embedding space (2D projection)
+                  Embedding space (PCA projection)
                 </h3>
-                <ClusterScatterChart
-                  points={generateScatterPoints(30)}
-                  clusterLabels={textMining.clusters.map((c) => c.label)}
-                  mode={mode}
-                />
+                {textMining.projection?.points.length ? <>
+                  <ClusterScatterChart
+                    points={textMining.projection.points}
+                    clusters={textMining.clusters}
+                    mode={mode}
+                  />
+                  <p className="mt-3 text-xs leading-5 text-muted-foreground">
+                    {textMining.projection.points.length} papers · One point per paper, coloured by its cluster in the original embedding space.
+                    {" "}The two PCA components retain {(100 * textMining.projection.explained_variance_ratio.reduce((sum, v) => sum + v, 0)).toFixed(1)}% of embedding variance.
+                    {" "}This projection loses information; visual gaps do not establish research gaps. Identical positions can overlap.
+                  </p>
+                </> : <p className="py-8 text-sm text-muted-foreground">No saved embedding coordinates are available for this analysis. Run a new analysis to generate a projection from your papers.</p>}
               </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {textMining.clusters.map((cluster) => (
@@ -414,35 +427,23 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
 
         {/* Research Gaps */}
         <section id="gaps" className="scroll-mt-16 space-y-4">
-          <h2 className="text-lg font-semibold">Research Gaps</h2>
+          <h2 className="text-lg font-semibold">Research Gaps &amp; Recommended Future Research</h2>
+          <p className="text-sm text-muted-foreground">Explore each gap together with its proposed research direction and methodology.</p>
           {!insights ? (
             <NotRunPlaceholder />
           ) : (
             <div className="space-y-3">
               {insights.gaps.map((gap, i) => (
-                <GapCard key={gap.id} gap={gap} index={i + 1} />
+                <GapCard key={gap.id} gap={gap} index={i + 1} recommendation={recommendationsByGap.get(gap.id)} />
               ))}
             </div>
           )}
         </section>
 
-        {/* Recommendations */}
-        <section id="recommendations" className="scroll-mt-16 space-y-4">
-          <h2 className="text-lg font-semibold">Recommended Future Research</h2>
-          {!advisor ? (
-            <NotRunPlaceholder />
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {advisor.recommendations.map((rec, i) => (
-                <RecommendationCard
-                  key={i}
-                  recommendation={rec}
-                  gapTitle={gapById.get(rec.addresses_gap_id)?.title}
-                />
-              ))}
-            </div>
-          )}
-        </section>
+        {unpairedRecommendations.length > 0 && <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">These saved recommendations have no matching gap in this analysis.</p>
+          {unpairedRecommendations.map((rec, i) => <RecommendationCard key={i} recommendation={rec} />)}
+        </div>}
 
         {/* Report */}
         <section id="report" className="scroll-mt-16 space-y-4">
@@ -460,17 +461,10 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
                 recommendations
               </p>
             </div>
-            {reportUrl ? (
-              <Button nativeButton={false} render={<a href={reportUrl} download />}>
-                <Download className="size-4" />
-                Download
-              </Button>
-            ) : (
-              <Button disabled title="Report generation requires the live backend">
-                <Download className="size-4" />
-                Download
-              </Button>
-            )}
+            <Button onClick={openReport}>
+              <FileText className="size-4" />
+              Generate report
+            </Button>
           </div>
         </section>
 

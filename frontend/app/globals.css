@@ -61,23 +61,23 @@
  * and analysis panels read as artifacts placed on a workspace.
  */
 :root {
-  --background: #e6e1d7;
-  --foreground: #24262c;
-  --card: #f4f1ea;
-  --card-foreground: #24262c;
-  --popover: #f7f4ed;
-  --popover-foreground: #24262c;
+  --background: #fafafa;
+  --foreground: #1e2933;
+  --card: #ffffff;
+  --card-foreground: #1e2933;
+  --popover: #ffffff;
+  --popover-foreground: #1e2933;
   --primary: #315ea8;
   --primary-foreground: #f9fbff;
-  --secondary: #dad5ca;
-  --secondary-foreground: #383b42;
-  --muted: #e1ddd3;
-  --muted-foreground: #6d6d6a;
-  --accent: #dce5f4;
+  --secondary: #eef0f2;
+  --secondary-foreground: #34424d;
+  --muted: #f1f3f5;
+  --muted-foreground: #65727e;
+  --accent: #eaf1fa;
   --accent-foreground: #274c89;
   --destructive: oklch(0.58 0.22 27);
-  --border: #c8c3b9;
-  --input: #d5d0c6;
+  --border: #dfe3e7;
+  --input: #d9dfe5;
   --ring: rgb(49 94 168 / 0.5);
   --chart-1: #2a78d6;
   --chart-2: #1baf7a;
@@ -92,17 +92,17 @@
   --status-serious: #ec835a;
   --status-critical: #d03b3b;
   --radius: 0.9rem;
-  --sidebar: #e0dcd2;
-  --sidebar-foreground: #292b30;
+  --sidebar: #f3f4f5;
+  --sidebar-foreground: #243440;
   --sidebar-primary: #315ea8;
   --sidebar-primary-foreground: #f9fbff;
-  --sidebar-accent: #eeeae1;
+  --sidebar-accent: #e9edf1;
   --sidebar-accent-foreground: #244880;
-  --sidebar-border: #c5c0b6;
+  --sidebar-border: #dfe3e7;
   --sidebar-ring: rgb(49 94 168 / 0.5);
   --surface-highlight: rgb(255 255 255 / 0.76);
-  --surface-shadow: rgb(72 66 54 / 0.18);
-  --surface-deep: rgb(105 99 88 / 0.24);
+  --surface-shadow: rgb(24 39 55 / 0.08);
+  --surface-deep: rgb(24 39 55 / 0.12);
 }
 
 .dark {
@@ -170,10 +170,7 @@
     max-width: 100%;
   }
   body {
-    background-image:
-      radial-gradient(circle at 20% -10%, rgb(110 158 255 / 0.1), transparent 31rem),
-      radial-gradient(circle at 85% 5%, rgb(225 183 92 / 0.055), transparent 25rem),
-      repeating-linear-gradient(0deg, rgb(255 255 255 / 0.014) 0 1px, transparent 1px 4px);
+    background-image: none;
   }
   html {
     @apply font-sans;
@@ -213,7 +210,7 @@
     z-index: -1;
     pointer-events: none;
     content: "";
-    opacity: 0.32;
+    opacity: 0.08;
     background-image: repeating-linear-gradient(90deg, transparent 0 5px, rgb(255 255 255 / 0.018) 5px 6px);
   }
 
@@ -221,4 +218,159 @@
     height: 1px;
     background: linear-gradient(90deg, transparent, var(--border) 10%, var(--surface-highlight) 50%, var(--border) 90%, transparent);
   }
+}
+
+/* One motion rhythm across controls; avoid animating arbitrary layout properties. */
+:root {
+  --motion-fast: 160ms;
+  --motion-normal: 240ms;
+  --motion-layout: 320ms;
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:where(.transition-all, .transition-colors, .transition-opacity, [data-slot="button"], [data-slot="input"], [data-slot="textarea"], [data-slot="tabs-trigger"]) {
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--motion-ease);
+}
+
+:where([data-slot="button"], [data-slot="tabs-trigger"], [data-slot="input"], [data-slot="textarea"]) {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+}
+
+:where([data-slot="dialog-content"], [data-slot="dialog-overlay"], [data-slot="sheet-content"], [data-slot="sheet-overlay"], [data-slot="dropdown-menu-content"], [data-slot="tooltip-content"]) {
+  animation-duration: var(--motion-normal);
+  animation-timing-function: var(--motion-ease);
+}
+
+:where([data-slot="dialog-content"], [data-slot="dialog-overlay"], [data-slot="sheet-content"], [data-slot="sheet-overlay"], [data-slot="dropdown-menu-content"], [data-slot="tooltip-content"])[data-closed] {
+  animation-duration: var(--motion-fast);
+}
+
+[data-slot="progress-indicator"] {
+  transition-property: width, transform, background-color;
+  transition-duration: var(--motion-layout);
+  transition-timing-function: var(--motion-ease);
+}
+
+.motion-panel {
+  animation: panel-reveal var(--motion-normal) var(--motion-ease);
+}
+
+.motion-page {
+  animation: page-reveal var(--motion-normal) var(--motion-ease);
+}
+
+.motion-sidebar {
+  transition: width var(--motion-layout) var(--motion-ease);
+}
+
+.motion-sidebar-label {
+  overflow: hidden;
+  white-space: nowrap;
+  transition: max-width var(--motion-layout) var(--motion-ease), opacity var(--motion-fast) ease;
+}
+
+@keyframes panel-reveal {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes page-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html, [aria-label="Research brief setup"] { scroll-behavior: smooth; }
+}
+
+/* Native disclosures animate their real height where the browser supports it. */
+@supports (interpolate-size: allow-keywords) {
+  details { interpolate-size: allow-keywords; }
+  details::details-content {
+    block-size: 0;
+    overflow: clip;
+    transition: block-size var(--motion-normal) var(--motion-ease), content-visibility var(--motion-normal) allow-discrete;
+  }
+  details[open]::details-content { block-size: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.tabs-motion-indicator {
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  top: 0;
+  width: var(--active-tab-width);
+  height: var(--active-tab-height);
+  transform: translate(var(--active-tab-left), var(--active-tab-top));
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 0.8);
+  background: var(--card);
+  box-shadow: 0 1px 3px var(--surface-shadow);
+  transition: transform var(--motion-normal) var(--motion-ease), width var(--motion-normal) var(--motion-ease), height var(--motion-normal) var(--motion-ease);
+}
+
+[data-slot="tabs-list"][data-variant="default"] > [data-slot="tabs-trigger"][data-active] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* Shared-element snapshots interpolate the composer's real size and position. */
+.morph-composer { view-transition-name: research-composer; }
+::view-transition-group(research-composer) {
+  animation-duration: 360ms;
+  animation-timing-function: var(--motion-ease);
+}
+::view-transition-image-pair(research-composer) {
+  border-radius: var(--radius-2xl);
+  overflow: clip;
+}
+::view-transition-old(research-composer) {
+  animation: morph-out 120ms ease-out both;
+  mix-blend-mode: normal;
+}
+::view-transition-new(research-composer) {
+  animation: morph-in 220ms 60ms ease-out both;
+  mix-blend-mode: normal;
+}
+/* The rest of the interface stays still rather than crossfading the whole screen. */
+::view-transition-old(root) { animation: none; opacity: 0; }
+::view-transition-new(root) { animation: none; }
+@keyframes morph-out { to { opacity: 0; } }
+@keyframes morph-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .morph-composer { view-transition-name: none; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+@supports (view-transition-name: none) {
+  /* A second reveal animation would leave a transparent transition snapshot. */
+  .morph-composer .motion-panel { animation: none; }
+}
+
+.typing-caret {
+  display: inline-block;
+  height: 1em;
+  margin-inline: 1px;
+  border-right: 1px solid currentColor;
+  vertical-align: -0.1em;
+  animation: typing-blink 1s step-end infinite;
+}
+@keyframes typing-blink { 50% { opacity: 0; } }
+
+.morph-question { view-transition-name: research-question; }
+::view-transition-group(research-question) { animation-duration: var(--motion-normal); }
+::view-transition-old(research-question) { animation: morph-out 100ms ease-out both; }
+::view-transition-new(research-question) { animation: morph-in 180ms 60ms ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .morph-question { view-transition-name: none; }
 }

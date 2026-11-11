@@ -15,9 +15,11 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "BiblioAgent — Agentic Bibliometric Analysis",
+  applicationName: "BiblioNova",
+  icons: { icon: [{ url: "/brand/icon.svg", type: "image/svg+xml" }], shortcut: "/brand/icon.svg" },
+  title: "BiblioNova — Agentic Bibliometric Analysis",
   description:
-    "Upload a BibTeX dataset, state a research goal, and let a multi-agent AI system identify research gaps, map the literature, and generate a report.",
+    "Search or upload a literature corpus, run transparent adaptive bibliometric analysis, then review and export a revision-safe research report.",
 };
 
 export default function RootLayout({

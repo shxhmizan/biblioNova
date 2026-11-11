@@ -7,6 +7,7 @@ parse_and_extract() identically to an uploaded file.
 """
 
 import app.routers.acquisition as acquisition_router
+from app.models import AnalysisSession
 from mcp_servers.data_acquisition.bibtex import to_bibtex
 
 RAW_CANDIDATES = [
@@ -42,6 +43,46 @@ RAW_CANDIDATES = [
         "url": "http://arxiv.org/abs/9999.99999",
     },
 ]
+
+
+def test_combined_search_preview_and_confirmation(client, monkeypatch, db_session_factory):
+    monkeypatch.setattr(acquisition_router, "run_search", _fake_run_search)
+    search = client.post("/sessions/search", json={"query": "agentic ai"}).json()
+    selected = [{"bibtex_entry": search["candidates"][0]["bibtex_entry"]}]
+    uploaded = """@article{local2025,
+      title={Local Research Corpus}, author={Researcher, A.},
+      year={2025}, journal={Local Journal}, abstract={Original local abstract}
+    }"""
+    # Include a key collision: the parser must keep the search entry and
+    # report the duplicate, while preserving the original raw file text.
+    additional = uploaded + "\n\n" + selected[0]["bibtex_entry"]
+    payload = {"goal": "Explore combined research", "selected": selected, "additional_bibtex": additional}
+    preview = client.post(f"/sessions/{search['id']}/preview-search", json=payload)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["valid_count"] == 2
+    assert preview.json()["skipped_count"] == 1
+    assert "duplicate citation key" in preview.json()["skipped"][0]["reason"]
+    assert client.get(f"/sessions/{search['id']}").json()["status"] == "awaiting_selection"
+
+    confirmed = client.post(f"/sessions/{search['id']}/confirm-search", json=payload)
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["corpus_stats"] == preview.json()
+    with db_session_factory() as db:
+        session = db.get(AnalysisSession, search["id"])
+        assert session.raw_bib == selected[0]["bibtex_entry"] + "\n\n" + additional
+        assert {record["id"] for record in session.parsed_records} == {"local2025", search["candidates"][0]["bibtex_key"]}
+        assert session.results_selected == 1
+    assert client.post(f"/sessions/{search['id']}/preview-search", json=payload).status_code == 409
+
+
+def test_combined_search_rejects_empty_corpus(client, monkeypatch):
+    monkeypatch.setattr(acquisition_router, "run_search", _fake_run_search)
+    search = client.post("/sessions/search", json={"query": "agentic ai"}).json()
+    payload = {"goal": "Explore", "selected": [{"bibtex_entry": "invalid"}], "additional_bibtex": "invalid"}
+    for action in ("preview-search", "confirm-search"):
+        response = client.post(f"/sessions/{search['id']}/{action}", json=payload)
+        assert response.status_code == 400
+    assert client.get(f"/sessions/{search['id']}").json()["status"] == "awaiting_selection"
 
 
 async def _fake_run_search(query, year_from, year_to, max_results, event_sink):

@@ -7,9 +7,37 @@ labeling can be unit-tested with plain numpy arrays, no model download needed.
 import numpy as np
 from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.mixture import GaussianMixture
+from sklearn.decomposition import PCA
 
 _MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 _model = None  # lazy singleton — only loaded when embed_texts() is actually called
+
+
+def project_records(records: list[dict], embeddings: np.ndarray, clusters: list[dict]) -> dict:
+    """Project the same embeddings used for clustering; never synthesize positions."""
+    vectors = np.asarray(embeddings, dtype=float)
+    if vectors.ndim != 2 or len(vectors) != len(records) or not np.isfinite(vectors).all():
+        raise ValueError("Projection needs one finite embedding per record")
+    membership = {rid: c["cluster_id"] for c in clusters for rid in c["record_ids"]}
+    if any(r["id"] not in membership for r in records):
+        raise ValueError("Every projected record must have a cluster assignment")
+    coordinates = np.zeros((len(records), 2))
+    variance = np.zeros(2)
+    components = min(2, len(records), vectors.shape[1])
+    # A singleton or identical vectors have no variance; retain coincident dots.
+    if len(records) > 1 and components and np.any(vectors != vectors[0]):
+        pca = PCA(n_components=components, svd_solver="full")
+        coordinates[:, :components] = pca.fit_transform(vectors)
+        variance[:components] = pca.explained_variance_ratio_
+    return {
+        "method": "pca",
+        "explained_variance_ratio": variance.tolist(),
+        "points": [
+            {"record_id": r["id"], "title": r.get("title", ""),
+             "cluster_id": membership[r["id"]], "x": float(coordinates[i, 0]), "y": float(coordinates[i, 1])}
+            for i, r in enumerate(records)
+        ],
+    }
 
 
 def embed_texts(texts: list[str]) -> np.ndarray:

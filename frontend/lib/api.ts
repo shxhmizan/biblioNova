@@ -16,7 +16,11 @@ import type {
   AgentEvent,
   AnalysisResult,
   ChatMessage,
+  CorpusStats,
+  GoalSuggestionResponse,
+  ReportDraft,
   SessionDetail,
+  SessionDraft,
   SessionListItem,
   SessionSummary,
 } from "@/lib/types";
@@ -34,7 +38,17 @@ import {
 export const API_MODE: "mock" | "real" =
   (process.env.NEXT_PUBLIC_API_MODE as "mock" | "real" | undefined) ?? "real";
 
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+const configuredApiBase = process.env.NEXT_PUBLIC_API_BASE_URL;
+// A browser opened through the LAN URL (shown by `next dev`) must not call its
+// *own* localhost. Keep an explicit non-local deployment URL intact, but use
+// the current host for normal local development.
+export const API_BASE_URL =
+  typeof window !== "undefined" &&
+  window.location.hostname !== "localhost" &&
+  window.location.hostname !== "127.0.0.1" &&
+  (!configuredApiBase || /localhost|127\.0\.0\.1/.test(configuredApiBase))
+    ? `${window.location.protocol}//${window.location.hostname}:8000`
+    : (configuredApiBase ?? "http://localhost:8000");
 
 export class ApiError extends Error {
   status: number;
@@ -45,13 +59,18 @@ export class ApiError extends Error {
 }
 
 export interface Api {
+  getSessionDraft(id: string): Promise<SessionDraft>;
+  saveSessionDraft(id: string, draft: Pick<SessionDraft, "name" | "filename" | "goal" | "raw_bib" | "updated_at">): Promise<SessionDraft>;
+  suggestGoals(rawBib: string): Promise<GoalSuggestionResponse>;
   uploadSession(file: File, goal: string): Promise<SessionSummary>;
   searchPapers(params: AcquisitionSearchParams): Promise<AcquisitionSearchResult>;
   confirmSearch(
     id: string,
     goal: string,
-    selected: AcquisitionCandidate[]
+    selected: AcquisitionCandidate[],
+    additionalBibtex?: string
   ): Promise<SessionSummary>;
+  previewSearch(id: string, selected: AcquisitionCandidate[], additionalBibtex: string): Promise<CorpusStats>;
   triggerAnalysis(id: string): Promise<{ id: string; status: string }>;
   getSession(id: string): Promise<SessionDetail>;
   getSessionEvents(id: string): Promise<AgentEvent[]>;
@@ -62,6 +81,10 @@ export interface Api {
   sendChatMessage(id: string, question: string): Promise<{ question: string; answer: string }>;
   getChatHistory(id: string): Promise<ChatMessage[]>;
   getReportUrl(id: string): string | null;
+  prepareReport(id: string): Promise<ReportDraft>;
+  getReportDraft(id: string): Promise<ReportDraft>;
+  saveReportDraft(id: string, draft: ReportDraft): Promise<ReportDraft>;
+  exportReport(id: string, revision: number): Promise<{ revision: number; page_count: number; url: string }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -82,6 +105,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 const realApi: Api = {
+  async getSessionDraft(id) { return request<SessionDraft>(`/sessions/${id}/draft`); },
+  async saveSessionDraft(id, draft) { return request<SessionDraft>(`/sessions/${id}/draft`, { method: "PATCH", body: JSON.stringify(draft) }); },
+  async suggestGoals(rawBib) {
+    return request<GoalSuggestionResponse>("/goals/suggest", { method: "POST", body: JSON.stringify({ raw_bib: rawBib }) });
+  },
   async uploadSession(file, goal) {
     const form = new FormData();
     form.append("file", file);
@@ -94,12 +122,19 @@ const realApi: Api = {
       body: JSON.stringify(params),
     });
   },
-  async confirmSearch(id, goal, selected) {
+  async previewSearch(id, selected, additionalBibtex) {
+    return request<CorpusStats>(`/sessions/${id}/preview-search`, {
+      method: "POST",
+      body: JSON.stringify({ goal: "Preview combined corpus", selected: selected.map((c) => ({ bibtex_entry: c.bibtex_entry })), additional_bibtex: additionalBibtex }),
+    });
+  },
+  async confirmSearch(id, goal, selected, additionalBibtex = "") {
     return request<SessionSummary>(`/sessions/${id}/confirm-search`, {
       method: "POST",
       body: JSON.stringify({
         goal,
         selected: selected.map((c) => ({ bibtex_entry: c.bibtex_entry })),
+        additional_bibtex: additionalBibtex,
       }),
     });
   },
@@ -139,6 +174,10 @@ const realApi: Api = {
   getReportUrl(id) {
     return `${API_BASE_URL}/sessions/${id}/report`;
   },
+  prepareReport(id) { return request<ReportDraft>(`/sessions/${id}/report/draft`, { method: "POST" }); },
+  getReportDraft(id) { return request<ReportDraft>(`/sessions/${id}/report/draft`); },
+  saveReportDraft(id, draft) { return request<ReportDraft>(`/sessions/${id}/report/draft`, { method: "PUT", body: JSON.stringify({ title: draft.title, author: draft.author, content: draft.content, included_sections: draft.included_sections, revision: draft.revision }) }); },
+  exportReport(id, revision) { return request(`/sessions/${id}/report/export?revision=${revision}`, { method: "POST" }); },
 };
 
 // ---------------------------------------------------------------------------
@@ -150,6 +189,7 @@ const realApi: Api = {
 // Reset to "just started" by triggerAnalysis(), so the flow that follows
 // upload -> analyze -> progress sees a live replay of the scripted timeline.
 let mockAnalysisStartedAt = -Infinity;
+let mockReport: ReportDraft | null = null;
 let mockSubmittedGoal: string = MOCK_SESSION_DETAIL.goal;
 let mockSessionName: string = MOCK_SESSION_DETAIL.name;
 let mockAcquisitionMode: "upload" | "agentic_search" = "upload";
@@ -181,6 +221,11 @@ function delay(ms: number) {
 }
 
 const mockApi: Api = {
+  async getSessionDraft() { throw new ApiError(400, "Draft editing requires the real backend."); },
+  async saveSessionDraft() { throw new ApiError(400, "Draft editing requires the real backend."); },
+  async suggestGoals() {
+    throw new ApiError(400, "AI goal suggestions require the real backend. You can still write your own goal.");
+  },
   async uploadSession(_file, goal) {
     await delay(400);
     mockAnalysisStartedAt = -Infinity;
@@ -230,7 +275,11 @@ const mockApi: Api = {
       candidates,
     };
   },
-  async confirmSearch(_id, goal, selected) {
+  async previewSearch() {
+    throw new ApiError(400, "Combined corpus validation requires the real backend. Switch out of mock mode to validate imported BibTeX.");
+  },
+  async confirmSearch(_id, goal, selected, additionalBibtex = "") {
+    if (additionalBibtex.trim()) throw new ApiError(400, "Combining uploaded BibTeX requires the real backend.");
     await delay(500);
     mockAnalysisStartedAt = -Infinity;
     mockSubmittedGoal = goal;
@@ -325,6 +374,13 @@ const mockApi: Api = {
   getReportUrl() {
     return null; // PDF generation requires the live backend.
   },
+  async prepareReport(id) {
+    if (!mockReport) mockReport = { id: "mock-report", session_id: id, title: `${mockSessionName} research report`, author: "", content: { overview: `Research objective: ${mockSubmittedGoal}`, methods: "Deterministic demo draft.", findings: MOCK_SESSION_DETAIL.executive_summary ?? "", limitations: "Metadata-only analysis has limitations." }, included_sections: ["overview", "methods", "findings", "limitations"], available_sections: ["overview", "methods", "findings", "limitations"], revision: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    return mockReport;
+  },
+  async getReportDraft() { if (!mockReport) throw new ApiError(404, "Report draft not prepared"); return mockReport; },
+  async saveReportDraft(_id, draft) { mockReport = { ...draft, revision: draft.revision + 1, updated_at: new Date().toISOString() }; return mockReport; },
+  async exportReport(_id, revision) { return { revision, page_count: 1, url: "#mock-report" }; },
 };
 
 export const api: Api = API_MODE === "mock" ? mockApi : realApi;

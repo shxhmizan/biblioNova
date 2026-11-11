@@ -1,5 +1,4 @@
 import type { TextMiningResult } from "@/lib/types";
-import { mulberry32 } from "@/lib/mock/prng";
 
 const CLUSTER_DEFS = [
   {
@@ -65,36 +64,3 @@ export const MOCK_TEXT_MINING_RESULT: TextMiningResult = {
     record_ids: [],
   })),
 };
-
-export interface ScatterPoint {
-  x: number;
-  y: number;
-  cluster: number;
-}
-
-// A representative sample (not all 1,247 points) for the UMAP-style scatter —
-// deterministic so SSR/client output matches exactly.
-const CENTROIDS = [
-  [-3.2, 2.1],
-  [2.8, -2.6],
-  [-2.4, -2.9],
-  [3.4, 2.4],
-  [0.1, 0.2],
-];
-
-export function generateScatterPoints(pointsPerCluster = 40): ScatterPoint[] {
-  const rand = mulberry32(4471);
-  const points: ScatterPoint[] = [];
-  CENTROIDS.forEach(([cx, cy], cluster) => {
-    for (let i = 0; i < pointsPerCluster; i++) {
-      const angle = rand() * Math.PI * 2;
-      const radius = rand() * 1.4 + rand() * 0.4;
-      points.push({
-        x: cx + Math.cos(angle) * radius,
-        y: cy + Math.sin(angle) * radius,
-        cluster,
-      });
-    }
-  });
-  return points;
-}

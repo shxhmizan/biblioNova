@@ -11,6 +11,32 @@ def _split_keywords(raw: str) -> list[str]:
     return [kw.strip().lower() for kw in raw.split(separator) if kw.strip()]
 
 
+def document_keyword_frequencies(records: list[dict]) -> dict:
+    """Count normalized author/index keywords once per record.
+
+    This intentionally preserves phrases and does not stem or merge aliases.
+    ``documents_with_terms`` makes absence of usable source metadata explicit.
+    """
+    frequency: Counter[str] = Counter()
+    sources: Counter[str] = Counter()
+    usable = 0
+    for record in records:
+        raw = record.get("keywords", "")
+        terms = set(_split_keywords(raw)) if isinstance(raw, str) else set()
+        if terms:
+            usable += 1
+            frequency.update(terms)
+            sources["keywords"] += 1
+    return {
+        "terms": [
+            {"term": term, "document_frequency": count, "source": "keywords"}
+            for term, count in sorted(frequency.items(), key=lambda item: (-item[1], item[0]))
+        ],
+        "documents_with_terms": usable,
+        "term_source": "keywords",
+    }
+
+
 def co_occurrence_analysis(records: list[dict], min_frequency: int = 2) -> dict:
     """Keyword co-occurrence network: nodes sized by frequency, clustered by community."""
     keyword_lists = [_split_keywords(r.get("keywords", "")) for r in records]
@@ -21,7 +47,7 @@ def co_occurrence_analysis(records: list[dict], min_frequency: int = 2) -> dict:
 
     kept = {kw for kw, count in frequency.items() if count >= min_frequency}
     if not kept:
-        return {"nodes": [], "edges": [], "clusters": 0}
+        return {"nodes": [], "edges": [], "clusters": 0, "normalization": "association_strength: raw_ij / (frequency_i * frequency_j)", "keyword_frequencies": document_keyword_frequencies(records)}
 
     graph = nx.Graph()
     graph.add_nodes_from(kept)
@@ -47,11 +73,25 @@ def co_occurrence_analysis(records: list[dict], min_frequency: int = 2) -> dict:
         for kw in kept
     ]
     edges = [
-        {"source": a, "target": b, "weight": data["weight"]}
+        {
+            "source": a,
+            "target": b,
+            "weight": data["weight"],
+            "raw_cooccurrence": data["weight"],
+            # Association strength uses document-frequency denominators. It is
+            # for layout/inspection, not a replacement for the raw count.
+            "association_strength": data["weight"] / (frequency[a] * frequency[b]),
+        }
         for a, b, data in graph.edges(data=True)
     ]
 
-    return {"nodes": nodes, "edges": edges, "clusters": len(communities)}
+    return {
+        "nodes": nodes,
+        "edges": edges,
+        "clusters": len(communities),
+        "normalization": "association_strength: raw_ij / (document_frequency_i * document_frequency_j)",
+        "keyword_frequencies": document_keyword_frequencies(records),
+    }
 
 
 def cocitation_analysis(records: list[dict]) -> dict:

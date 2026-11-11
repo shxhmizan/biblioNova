@@ -23,7 +23,7 @@ async def search_openalex(
 
     Args:
         query: Free-text research area or title to search for.
-        max_results: Maximum number of results to return (OpenAlex caps per-page at 200).
+        max_results: Maximum results, retrieved in pages of 100, up to 10,000.
         year_from: Optional inclusive lower bound on publication year.
         year_to: Optional inclusive upper bound on publication year.
     """
@@ -47,7 +47,7 @@ async def search_arxiv(
 
     Args:
         query: Free-text research area or title to search for.
-        max_results: Maximum number of results to return.
+        max_results: Maximum results, retrieved in pages of 2,000, up to 30,000.
         year_from: Optional inclusive lower bound on publication year.
         year_to: Optional inclusive upper bound on publication year.
     """

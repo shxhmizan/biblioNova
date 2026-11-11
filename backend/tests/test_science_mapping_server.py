@@ -37,7 +37,28 @@ def test_co_occurrence_filters_by_min_frequency():
 
 def test_co_occurrence_returns_empty_when_nothing_meets_threshold():
     result = analysis.co_occurrence_analysis(RECORDS_WITH_KEYWORDS, min_frequency=10)
-    assert result == {"nodes": [], "edges": [], "clusters": 0}
+    assert result["nodes"] == []
+    assert result["edges"] == []
+    assert result["keyword_frequencies"]["documents_with_terms"] == 3
+
+
+def test_document_keyword_frequency_deduplicates_and_preserves_phrases():
+    result = analysis.document_keyword_frequencies([
+        {"keywords": "Machine Learning; machine learning; Explainable AI"},
+        {"keywords": " explainable ai ; Machine Learning "},
+    ])
+    assert result["documents_with_terms"] == 2
+    assert result["terms"] == [
+        {"term": "explainable ai", "document_frequency": 2, "source": "keywords"},
+        {"term": "machine learning", "document_frequency": 2, "source": "keywords"},
+    ]
+
+
+def test_co_occurrence_keeps_raw_and_association_strength():
+    result = analysis.co_occurrence_analysis(RECORDS_WITH_KEYWORDS, min_frequency=2)
+    edge = next(e for e in result["edges"] if {e["source"], e["target"]} == {"llm", "healthcare"})
+    assert edge["raw_cooccurrence"] == 2
+    assert edge["association_strength"] == 0.5
 
 
 def test_cocitation_returns_note_when_no_reference_data():

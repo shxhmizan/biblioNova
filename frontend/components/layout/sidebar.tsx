@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FilePlus2, History, Info, Network } from "lucide-react";
+import { FilePlus2, History, Info, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 
@@ -12,7 +14,7 @@ const NAV_ITEMS = [
   { href: "/about", label: "About", icon: Info },
 ];
 
-export function Sidebar({ className }: { className?: string }) {
+export function Sidebar({ className, collapsed = false, onToggle }: { className?: string; collapsed?: boolean; onToggle?: () => void }) {
   const pathname = usePathname();
 
   return (
@@ -22,23 +24,22 @@ export function Sidebar({ className }: { className?: string }) {
         className
       )}
     >
+      <div className={cn("flex gap-2 py-5", collapsed ? "flex-col items-center px-2" : "items-center justify-between px-3")}>
       <Link
         href="/"
-        className="flex items-center gap-3 px-5 py-5 text-sidebar-foreground"
+        aria-label="BiblioNova home"
+        title={collapsed ? "BiblioNova home" : undefined}
+        className="flex min-w-0 items-center gap-2 text-sidebar-foreground"
       >
-        <span className="flex size-9 items-center justify-center rounded-xl border border-primary/30 bg-primary/15 text-primary shadow-[inset_0_1px_0_rgb(255_255_255_/_0.18),0_5px_12px_-8px_var(--primary)]">
-          <Network className="size-5" strokeWidth={2.25} />
-        </span>
-        <span>
-          <span className="block font-semibold tracking-tight">BiblioAgent</span>
-          <span className="block pt-0.5 text-[9px] font-semibold tracking-[0.18em] text-sidebar-foreground/45 uppercase">
-            Research desk
-          </span>
-        </span>
+        <BrandLogo compact className="[&>svg]:h-6 [&>svg]:w-7" />
       </Link>
+      <Button variant="ghost" size="icon" className="size-8 shrink-0" onClick={onToggle} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed} aria-controls="desktop-sidebar-navigation">
+        {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+      </Button>
+      </div>
 
       <div className="mx-5 metal-rule" />
-      <nav className="flex flex-1 flex-col gap-1.5 px-3 pt-5">
+      <nav id="desktop-sidebar-navigation" aria-label="Main navigation" className={cn("flex flex-1 flex-col gap-1.5 pt-5", collapsed ? "px-2" : "px-3")}>
         {NAV_ITEMS.map((item) => {
           const active =
             item.href === "/analyze"
@@ -49,26 +50,30 @@ export function Sidebar({ className }: { className?: string }) {
             <Link
               key={item.href}
               href={item.href}
+              aria-label={item.label}
+              title={collapsed ? item.label : undefined}
+              aria-current={active ? "page" : undefined}
               className={cn(
                 "flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2.5 text-sm transition-all",
+                collapsed && "justify-center gap-0 px-0",
                 active
                   ? "border-sidebar-border bg-sidebar-accent text-sidebar-accent-foreground font-medium shadow-[inset_0_1px_0_var(--surface-highlight),0_7px_14px_-12px_var(--surface-deep)]"
                   : "text-sidebar-foreground/70 hover:border-sidebar-border/70 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"
               )}
             >
-              <Icon className="size-4" strokeWidth={2} />
-              {item.label}
+              <Icon className="size-4 shrink-0" strokeWidth={2} />
+              <span aria-hidden={collapsed} className={cn("motion-sidebar-label", collapsed ? "max-w-0 opacity-0" : "max-w-40 opacity-100")}>{item.label}</span>
             </Link>
           );
         })}
       </nav>
 
-      <div className="flex items-center justify-between border-t border-sidebar-border px-4 py-4 shadow-[inset_0_1px_0_var(--surface-highlight)]">
+      <div className={cn("flex items-center justify-between border-t border-sidebar-border py-4 shadow-[inset_0_1px_0_var(--surface-highlight)]", collapsed ? "flex-col gap-3 px-2" : "px-4")}>
         <div className="flex items-center gap-2">
-          <div className="flex size-8 items-center justify-center rounded-full border border-sidebar-border bg-sidebar-accent text-xs font-medium text-sidebar-accent-foreground shadow-[inset_0_1px_0_var(--surface-highlight)]">
+          <div title="Researcher" aria-label="Researcher" className="flex size-8 items-center justify-center rounded-full border border-sidebar-border bg-sidebar-accent text-xs font-medium text-sidebar-accent-foreground shadow-[inset_0_1px_0_var(--surface-highlight)]">
             R
           </div>
-          <span className="text-xs text-sidebar-foreground/60">Researcher</span>
+          {!collapsed && <span className="text-xs text-sidebar-foreground/60">Researcher</span>}
         </div>
         <ThemeToggle />
       </div>
