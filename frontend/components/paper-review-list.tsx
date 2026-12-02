@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { ChevronLeft, ChevronRight, ExternalLink, List, Rows3 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -86,7 +85,6 @@ export function PaperReviewList({
                   <h3 className="text-sm font-semibold text-foreground">{c.title || "Title not provided"}</h3>
                   <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{c.bibtex_key}</p>
                 </div>
-                <Badge variant="outline" className="ml-auto shrink-0 uppercase">{c.source}</Badge>
               </div>
               <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-[7rem_minmax(0,1fr)]">
                 {[
@@ -94,7 +92,7 @@ export function PaperReviewList({
                   ["Authors", c.authors.join("; ")],
                   ["Year", c.year?.toString()],
                   ["Venue", c.venue],
-                  ["Citations", c.times_cited.toString()],
+                  ["Citations", c.times_cited === null ? "Unknown" : c.times_cited.toString()],
                   ["Abstract", c.abstract],
                 ].map(([label, value]) => (
                   <React.Fragment key={label}>
@@ -158,9 +156,6 @@ export function PaperReviewList({
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-1.5">
-                      <Badge variant="outline" className="uppercase">
-                        {c.source}
-                      </Badge>
                       {c.url && (
                         <a
                           href={c.url}
@@ -179,7 +174,7 @@ export function PaperReviewList({
                     {c.year ?? "—"}
                   </TableCell>
                   <TableCell className="text-right font-mono-tabular text-xs">
-                    {c.times_cited}
+                    {c.times_cited ?? "Unknown"}
                   </TableCell>
                 </TableRow>
               );

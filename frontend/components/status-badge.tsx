@@ -11,7 +11,7 @@ export type SessionStatus =
 
 const STATUS_CONFIG: Record<SessionStatus, { label: string; className: string }> = {
   uploaded: {
-    label: "Uploaded",
+    label: "Draft",
     className: "bg-muted text-muted-foreground",
   },
   searching: {
@@ -19,7 +19,7 @@ const STATUS_CONFIG: Record<SessionStatus, { label: string; className: string }>
     className: "bg-[color-mix(in_oklch,var(--primary)_16%,transparent)] text-primary",
   },
   awaiting_selection: {
-    label: "Awaiting selection",
+    label: "Draft",
     className: "bg-[color-mix(in_oklch,var(--primary)_16%,transparent)] text-primary",
   },
   running: {

@@ -22,6 +22,7 @@ test("search matches words across fields without case sensitivity", () => {
 });
 
 test("filters combine with search and account for all statuses", () => {
+  assert.deepEqual(ids(findSessions(sessions, "draft", "all", "newest")), ["def12345"]);
   assert.deepEqual(ids(findSessions(sessions, "education", "completed", "newest")), ["abc12345"]);
   assert.deepEqual(ids(findSessions(sessions, "", "drafts", "newest")), ["def12345"]);
   assert.deepEqual(ids(findSessions(sessions, "", "attention", "newest")), ["ghi12345"]);

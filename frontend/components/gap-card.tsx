@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import type { Gap, Recommendation } from "@/lib/types";
 import { RecommendationCard } from "@/components/recommendation-card";
 
-export function GapCard({ gap, index, recommendation }: { gap: Gap; index: number; recommendation?: Recommendation }) {
+export function GapCard({ gap, index, recommendation, analysisId, recommendationIndex }: { analysisId?: string; recommendationIndex?: number; gap: Gap; index: number; recommendation?: Recommendation }) {
   return (
     <div id={gap.id} className="surface-raised rounded-xl p-4 scroll-mt-20">
       <div className="flex items-start justify-between gap-3">
@@ -30,7 +30,7 @@ export function GapCard({ gap, index, recommendation }: { gap: Gap; index: numbe
         </div>
       )}
       <div className="mt-5 border-t border-border pt-5">
-        {recommendation ? <RecommendationCard recommendation={recommendation} embedded /> : <p className="text-sm text-muted-foreground">No recommendation is available for this gap yet.</p>}
+        {recommendation ? <RecommendationCard recommendation={recommendation} embedded analysisId={analysisId} recommendationIndex={recommendationIndex} /> : <p className="text-sm text-muted-foreground">No recommendation is available for this gap yet.</p>}
       </div>
     </div>
   );

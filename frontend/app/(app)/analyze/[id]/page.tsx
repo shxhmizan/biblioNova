@@ -8,6 +8,11 @@ import {
   BarChart3,
   BookOpen,
   CalendarRange,
+  ArrowLeft,
+  ArrowRight,
+  Download,
+  GalleryVerticalEnd,
+  PanelsTopLeft,
   ChevronDown,
   ChevronUp,
   FileText,
@@ -45,7 +50,8 @@ import { ClusterScatterChart } from "@/components/charts/cluster-scatter-chart";
 import { CLUSTER_THEMES as SCIENCE_MAPPING_CLUSTER_LABELS } from "@/lib/mock/network";
 import { MOCK_CHAT_PAIRS } from "@/lib/mock/chat";
 import { assignClustersByComponent } from "@/lib/graph-cluster";
-import { api } from "@/lib/api";
+import { api, downloadAnalysisOverview } from "@/lib/api";
+import { useAuth } from "@/components/auth/auth-provider";
 import type {
   AgentEvent,
   AnalysisResult,
@@ -101,7 +107,7 @@ const TOUR_STEPS: TourStep[] = [
   {
     id: "report",
     title: "Report",
-    description: "Download the full PDF — goal, findings, gaps, and recommendations in one document.",
+    description: "Create an editable Chapters 1–2 research proposal from this completed analysis.",
   },
   {
     id: "activity-log",
@@ -113,6 +119,7 @@ const TOUR_STEPS: TourStep[] = [
 export default function ResultsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
+  const { user, ready } = useAuth();
   const { resolvedTheme } = useTheme();
   const mode: "light" | "dark" = resolvedTheme === "light" ? "light" : "dark";
 
@@ -121,17 +128,42 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
   const [events, setEvents] = React.useState<AgentEvent[]>([]);
   const [logOpen, setLogOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState("");
+  const [viewMode, setViewMode] = React.useState<"scroll" | "pages">("scroll");
+  const [activeSection, setActiveSection] = React.useState<string>("overview");
+  const [downloading, setDownloading] = React.useState(false);
+  const [downloadError, setDownloadError] = React.useState("");
 
   React.useEffect(() => {
+    if (loading || viewMode !== "scroll") return;
+    const observer = new IntersectionObserver(entries => {
+      const visible = entries.find(entry => entry.isIntersecting);
+      if (visible) setActiveSection(visible.target.id);
+    }, { rootMargin: "-15% 0px -65% 0px" });
+    SECTIONS.forEach(section => {
+      const element = document.getElementById(section.id);
+      if (element) observer.observe(element);
+    });
+    return () => observer.disconnect();
+  }, [loading, viewMode]);
+
+  React.useEffect(() => {
+    if (!ready) return;
     Promise.all([api.getSession(id), api.getSessionResults(id), api.getSessionEvents(id)]).then(
       ([s, r, e]) => {
         setSession(s);
+        setLoadError("");
         setResults(r);
         setEvents(e);
         setLoading(false);
       }
-    );
-  }, [id]);
+    ).catch(() => {
+      setLoadError("This session is unavailable. Sign in to its account, or return using the browser where you started it.");
+      setLoading(false);
+    });
+  }, [id, ready, user?.id]);
+
+  if (loadError) return <div role="alert" className="mx-auto max-w-xl space-y-4 p-8"><h1 className="text-xl font-semibold">Session unavailable</h1><p className="text-sm text-muted-foreground">{loadError}</p><Button onClick={() => router.push("/analyze")}>Start a new analysis</Button></div>;
 
   if (loading || !session) {
     return (
@@ -148,6 +180,21 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
   }
 
   const activated = new Set(session.routing_decision?.activated ?? []);
+  const availableSections = SECTIONS.filter(s => !("agent" in s) || activated.has(s.agent));
+  const pageIndex = Math.max(0, availableSections.findIndex(s => s.id === activeSection));
+  const currentSection = availableSections[pageIndex].id;
+  function selectSection(sectionId: string) {
+    setActiveSection(sectionId);
+    window.history.replaceState(null, "", `#${sectionId}`);
+    requestAnimationFrame(() => document.getElementById(viewMode === "pages" ? "analysis-content" : sectionId)?.scrollIntoView({ block: "start" }));
+  }
+  function visible(sectionId: string) { return viewMode === "scroll" || currentSection === sectionId; }
+  async function downloadOverview() {
+    setDownloading(true); setDownloadError("");
+    try { await downloadAnalysisOverview(id); }
+    catch (e) { setDownloadError(e instanceof Error ? e.message : "Could not download the PDF. Try again."); }
+    finally { setDownloading(false); }
+  }
   const resultByAgent = Object.fromEntries(results.map((r) => [r.agent_name, r.result_json]));
   const bibliometric = resultByAgent.bibliometric_analyst as BibliometricAnalystResult | undefined;
   const scienceMapping = resultByAgent.science_mapping as ScienceMappingResult | undefined;
@@ -163,9 +210,8 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
     const updated = await api.renameSession(id, name);
     setSession(updated);
   }
-  async function openReport() {
-    await api.prepareReport(id);
-    router.push(`/analyze/${id}/report`);
+  function openReport() {
+    router.push(`/reports?analysis=${encodeURIComponent(id)}`);
   }
 
   return (
@@ -175,9 +221,11 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
         sessionName={session.name}
         onSessionNameChange={handleRename}
         status={session.status}
-        right={<DashboardTour steps={TOUR_STEPS} />}
+        right={<><DashboardTour steps={TOUR_STEPS} onStart={() => setViewMode("scroll")} /><Button variant="outline" size="sm" disabled={downloading} onClick={downloadOverview}><Download className="size-3.5" />{downloading ? "Preparing PDF…" : "Download overview PDF"}</Button></>}
       />
       <SectionNav
+        activeId={viewMode === "pages" ? currentSection : activeSection}
+        onSelect={selectSection}
         items={SECTIONS.map((s) => ({
           id: s.id,
           label: s.label,
@@ -185,9 +233,17 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
         }))}
       />
 
-      <div className="mx-auto max-w-7xl space-y-12 px-4 py-8 md:px-6">
+      <div id="analysis-content" className="mx-auto max-w-7xl scroll-mt-24 px-4 py-6 md:px-6">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-muted-foreground">{viewMode === "pages" ? `${pageIndex + 1} of ${availableSections.length} · ${availableSections[pageIndex].label}` : "Your analysis, at a glance"}</p>
+          <div role="group" aria-label="Analysis view" className="inline-flex rounded-full border bg-muted/50 p-1">
+            {([{ value: "scroll", label: "Scroll view", icon: GalleryVerticalEnd }, { value: "pages", label: "Page by page", icon: PanelsTopLeft }] as const).map(option => <button key={option.value} type="button" aria-pressed={viewMode === option.value} onClick={() => setViewMode(option.value)} className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-ring ${viewMode === option.value ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}><option.icon aria-hidden="true" className="size-3.5" />{option.label}</button>)}
+          </div>
+        </div>
+        {downloadError && <p role="alert" className="mb-6 text-sm text-destructive">{downloadError}</p>}
+        <div className="space-y-12">
         {/* Overview */}
-        <section id="overview" className="scroll-mt-16 space-y-4">
+        {visible("overview") && <section id="overview" className="scroll-mt-24 space-y-4">
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <StatCard
               label="Publications"
@@ -229,10 +285,10 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
               <p className="text-sm text-muted-foreground">{session.executive_summary}</p>
             </div>
           )}
-        </section>
+        </section>}
 
         {/* Publication Trends */}
-        <section id="trends" className="scroll-mt-16 space-y-4">
+        {visible("trends") && <section id="trends" className="scroll-mt-24 space-y-4">
           <h2 className="text-lg font-semibold">Publication Trends</h2>
           {!activated.has("bibliometric_analyst") || !bibliometric ? (
             <NotRunPlaceholder
@@ -245,7 +301,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
               <div className="grid gap-4 sm:grid-cols-2">
                 {bibliometric.publication_trend && (
                   <div className="surface-raised rounded-xl p-4">
-                    <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    <h3 className="font-editorial text-sm mb-2 font-medium tracking-wide text-muted-foreground">
                       Publications per year
                     </h3>
                     <PublicationTrendChart
@@ -257,7 +313,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
                 )}
                 {bibliometric.publication_trend && (
                   <div className="surface-raised rounded-xl p-4">
-                    <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    <h3 className="font-editorial text-sm mb-2 font-medium tracking-wide text-muted-foreground">
                       Citations per year
                     </h3>
                     <CitationsBarChart
@@ -292,7 +348,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
 
               {bibliometric.coauthorship_network_analysis && (
                 <div>
-                  <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  <h3 className="font-editorial text-sm mb-2 font-medium tracking-wide text-muted-foreground">
                     Collaboration
                   </h3>
                   <CollaborationSection
@@ -303,10 +359,10 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
               )}
             </div>
           )}
-        </section>
+        </section>}
 
         {/* Science Mapping */}
-        <section id="science-mapping" className="scroll-mt-16 space-y-4">
+        {visible("science-mapping") && <section id="science-mapping" className="scroll-mt-24 space-y-4">
           <h2 className="text-lg font-semibold">Science Mapping</h2>
           {!activated.has("science_mapping") || !scienceMapping ? (
             <NotRunPlaceholder
@@ -373,10 +429,10 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
               );
             })()
           )}
-        </section>
+        </section>}
 
         {/* Semantic Clusters */}
-        <section id="clusters" className="scroll-mt-16 space-y-4">
+        {visible("clusters") && <section id="clusters" className="scroll-mt-24 space-y-4">
           <h2 className="text-lg font-semibold">Semantic Clusters</h2>
           {!activated.has("text_mining") || !textMining ? (
             <NotRunPlaceholder
@@ -387,7 +443,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
           ) : (
             <div className="space-y-6">
               <div>
-                <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <h3 className="font-editorial text-sm mb-2 font-medium tracking-wide text-muted-foreground">
                   Keyword overview
                 </h3>
                 <WordCloud
@@ -400,7 +456,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
                 />
               </div>
               <div className="surface-raised rounded-xl p-4">
-                <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <h3 className="font-editorial text-sm mb-2 font-medium tracking-wide text-muted-foreground">
                   Embedding space (PCA projection)
                 </h3>
                 {textMining.projection?.points.length ? <>
@@ -423,10 +479,10 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
               </div>
             </div>
           )}
-        </section>
+        </section>}
 
         {/* Research Gaps */}
-        <section id="gaps" className="scroll-mt-16 space-y-4">
+        {visible("gaps") && <section id="gaps" className="scroll-mt-24 space-y-4">
           <h2 className="text-lg font-semibold">Research Gaps &amp; Recommended Future Research</h2>
           <p className="text-sm text-muted-foreground">Explore each gap together with its proposed research direction and methodology.</p>
           {!insights ? (
@@ -434,19 +490,18 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
           ) : (
             <div className="space-y-3">
               {insights.gaps.map((gap, i) => (
-                <GapCard key={gap.id} gap={gap} index={i + 1} recommendation={recommendationsByGap.get(gap.id)} />
+                <GapCard key={gap.id} gap={gap} index={i + 1} recommendation={recommendationsByGap.get(gap.id)} analysisId={id} recommendationIndex={advisor?.recommendations.findIndex(rec => rec.addresses_gap_id === gap.id)} />
               ))}
             </div>
           )}
-        </section>
-
         {unpairedRecommendations.length > 0 && <div className="space-y-3">
           <p className="text-sm text-muted-foreground">These saved recommendations have no matching gap in this analysis.</p>
-          {unpairedRecommendations.map((rec, i) => <RecommendationCard key={i} recommendation={rec} />)}
+          {unpairedRecommendations.map((rec, i) => <RecommendationCard key={i} recommendation={rec} analysisId={id} recommendationIndex={advisor?.recommendations.indexOf(rec)} />)}
         </div>}
+        </section>}
 
         {/* Report */}
-        <section id="report" className="scroll-mt-16 space-y-4">
+        {visible("report") && <section id="report" className="scroll-mt-24 space-y-4">
           <h2 className="text-lg font-semibold">Report</h2>
           <div className="surface-raised flex items-center gap-4 rounded-xl p-4">
             <div className="flex size-14 shrink-0 items-center justify-center rounded-md border bg-muted text-muted-foreground">
@@ -454,25 +509,24 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
             </div>
             <div className="flex-1">
               <p className="text-sm font-medium text-foreground">
-                {session.name || "Analysis Report"}.pdf
+                Research Proposal Chapters 1–2
               </p>
               <p className="text-xs text-muted-foreground">
-                Goal, corpus summary, executive summary, per-specialist findings, gaps, and
-                recommendations
+                Use this analysis and its recommendations to write an editable research proposal.
               </p>
             </div>
             <Button onClick={openReport}>
               <FileText className="size-4" />
-              Generate report
+              Generate Chapters 1–2
             </Button>
           </div>
-        </section>
+        </section>}
 
         {/* Activity Log — the full persisted event trace (agent starts/skips/
             completions plus every genuine MCP tools/list & tools/call), kept
             around after the run finishes since it's also the thesis
             evaluation data, not just a live-progress artifact. */}
-        <section id="activity-log" className="scroll-mt-16 space-y-4">
+        {visible("activity-log") && <section id="activity-log" className="scroll-mt-24 space-y-4">
           <h2 className="text-lg font-semibold">Activity Log</h2>
           <div className="surface-raised rounded-xl">
             <button
@@ -490,7 +544,13 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
               </div>
             )}
           </div>
-        </section>
+        </section>}
+        </div>
+        {viewMode === "pages" && <nav aria-label="Analysis pages" className="mt-10 flex items-center justify-between gap-3 border-t pt-5">
+          <Button variant="outline" disabled={pageIndex === 0} onClick={() => selectSection(availableSections[pageIndex - 1].id)}><ArrowLeft className="size-4" />Previous</Button>
+          <span aria-live="polite" className="text-xs text-muted-foreground">{pageIndex + 1} / {availableSections.length}</span>
+          <Button variant="outline" disabled={pageIndex === availableSections.length - 1} onClick={() => selectSection(availableSections[pageIndex + 1].id)}>Next<ArrowRight className="size-4" /></Button>
+        </nav>}
       </div>
 
       <ChatDrawer sessionId={id} suggestedQuestions={MOCK_CHAT_PAIRS.map((p) => p.question)} />
@@ -538,7 +598,7 @@ function RankTable({
 }) {
   return (
     <div className="surface-raised rounded-xl p-4">
-      <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <h3 className="font-editorial text-sm mb-2 font-medium tracking-wide text-muted-foreground">
         {title}
       </h3>
       <Table>

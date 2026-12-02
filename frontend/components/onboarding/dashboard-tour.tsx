@@ -29,7 +29,7 @@ interface Rect {
  * masking entirely). Manual-only: never auto-opens, launched via the trigger
  * button this component renders.
  */
-export function DashboardTour({ steps }: { steps: TourStep[] }) {
+export function DashboardTour({ steps, onStart }: { steps: TourStep[]; onStart?: () => void }) {
   const [open, setOpen] = React.useState(false);
   const [stepIndex, setStepIndex] = React.useState(0);
   const [rect, setRect] = React.useState<Rect | null>(null);
@@ -75,6 +75,7 @@ export function DashboardTour({ steps }: { steps: TourStep[] }) {
   }, [open]);
 
   function start() {
+    onStart?.();
     setStepIndex(0);
     setOpen(true);
   }
@@ -145,7 +146,7 @@ export function DashboardTour({ steps }: { steps: TourStep[] }) {
             >
               <X className="size-3.5" />
             </button>
-            <p className="text-[11px] font-medium uppercase tracking-wide text-primary">
+            <p className="font-editorial text-sm font-medium tracking-wide text-primary">
               Step {stepIndex + 1} of {steps.length}
             </p>
             <h3 className="mt-1 text-sm font-medium text-foreground">{step.title}</h3>
