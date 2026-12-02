@@ -34,6 +34,7 @@ import {
   MOCK_ROUTING_DECISION,
   MOCK_SEARCH_CANDIDATES,
 } from "@/lib/mock";
+import { authHeaders } from "@/lib/supabase";
 
 export const API_MODE: "mock" | "real" =
   (process.env.NEXT_PUBLIC_API_MODE as "mock" | "real" | undefined) ?? "real";
@@ -59,6 +60,7 @@ export class ApiError extends Error {
 }
 
 export interface Api {
+  saveSession(id: string): Promise<SessionDetail>;
   getSessionDraft(id: string): Promise<SessionDraft>;
   saveSessionDraft(id: string, draft: Pick<SessionDraft, "name" | "filename" | "goal" | "raw_bib" | "updated_at">): Promise<SessionDraft>;
   suggestGoals(rawBib: string): Promise<GoalSuggestionResponse>;
@@ -91,11 +93,18 @@ export interface Api {
 // Real implementation — talks to the FastAPI backend.
 // ---------------------------------------------------------------------------
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+export async function fetchApi(path: string, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  if (!(init?.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  for (const [key, value] of Object.entries(await authHeaders())) headers.set(key, value);
+  return fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: init?.body instanceof FormData ? init.headers : { "Content-Type": "application/json", ...init?.headers },
+    headers,
   });
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetchApi(path, init);
   if (!response.ok) {
     const detail = await response.json().catch(() => ({ detail: response.statusText }));
     throw new ApiError(response.status, detail.detail ?? response.statusText);
@@ -104,7 +113,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json();
 }
 
+export async function downloadAnalysisOverview(id: string): Promise<void> {
+  if (API_MODE === "mock") throw new Error("PDF downloads require a saved analysis in live mode.");
+  const response = await fetchApi(`/sessions/${encodeURIComponent(id)}/overview.pdf`);
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new ApiError(response.status, error.detail ?? "Could not download the overview PDF. Try again.");
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `${id}-overview.pdf`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 const realApi: Api = {
+  saveSession(id) { return request<SessionDetail>(`/sessions/${id}/save`, { method: "POST" }); },
   async getSessionDraft(id) { return request<SessionDraft>(`/sessions/${id}/draft`); },
   async saveSessionDraft(id, draft) { return request<SessionDraft>(`/sessions/${id}/draft`, { method: "PATCH", body: JSON.stringify(draft) }); },
   async suggestGoals(rawBib) {
@@ -190,6 +217,7 @@ const realApi: Api = {
 // upload -> analyze -> progress sees a live replay of the scripted timeline.
 let mockAnalysisStartedAt = -Infinity;
 let mockReport: ReportDraft | null = null;
+let mockDraft: SessionDraft | null = null;
 let mockSubmittedGoal: string = MOCK_SESSION_DETAIL.goal;
 let mockSessionName: string = MOCK_SESSION_DETAIL.name;
 let mockAcquisitionMode: "upload" | "agentic_search" = "upload";
@@ -221,12 +249,24 @@ function delay(ms: number) {
 }
 
 const mockApi: Api = {
-  async getSessionDraft() { throw new ApiError(400, "Draft editing requires the real backend."); },
-  async saveSessionDraft() { throw new ApiError(400, "Draft editing requires the real backend."); },
+  async saveSession() { throw new ApiError(400, "Saving sessions requires the real backend."); },
+  async getSessionDraft(id) {
+    if (!mockDraft || mockDraft.id !== id) throw new ApiError(404, "Draft not found in this demo.");
+    if (mockDraft.status !== "uploaded") throw new ApiError(409, "Only draft sessions can be edited.");
+    return { ...mockDraft };
+  },
+  async saveSessionDraft(id, draft) {
+    if (!mockDraft || mockDraft.id !== id) throw new ApiError(404, "Draft not found in this demo.");
+    if (draft.updated_at !== mockDraft.updated_at) throw new ApiError(409, "This draft changed. Reload before saving again.");
+    mockDraft = { ...mockDraft, ...draft, updated_at: new Date(Math.max(Date.now(), Date.parse(mockDraft.updated_at) + 1)).toISOString() };
+    mockSubmittedGoal = draft.goal;
+    mockSessionName = draft.name;
+    return { ...mockDraft };
+  },
   async suggestGoals() {
     throw new ApiError(400, "AI goal suggestions require the real backend. You can still write your own goal.");
   },
-  async uploadSession(_file, goal) {
+  async uploadSession(file, goal) {
     await delay(400);
     mockAnalysisStartedAt = -Infinity;
     mockSubmittedGoal = goal || MOCK_SESSION_DETAIL.goal;
@@ -235,11 +275,16 @@ const mockApi: Api = {
     mockSourcesUsed = null;
     mockResultsRetrieved = null;
     mockResultsSelected = null;
-    mockSessionName = MOCK_SESSION_DETAIL.name;
+    mockSessionName = file.name.replace(/\.bib$/i, "");
+    mockDraft = {
+      id: MOCK_SESSION_DETAIL.id, name: mockSessionName, filename: file.name,
+      goal, raw_bib: await file.text(), status: "uploaded",
+      corpus_stats: MOCK_SESSION_DETAIL.corpus_stats, updated_at: new Date().toISOString(),
+    };
     return {
       id: MOCK_SESSION_DETAIL.id,
-      name: MOCK_SESSION_DETAIL.name,
-      filename: MOCK_SESSION_DETAIL.filename,
+      name: mockSessionName,
+      filename: file.name,
       goal: mockSubmittedGoal,
       status: "uploaded",
       corpus_stats: MOCK_SESSION_DETAIL.corpus_stats,
@@ -298,6 +343,7 @@ const mockApi: Api = {
   },
   async triggerAnalysis(id) {
     mockAnalysisStartedAt = Date.now();
+    if (mockDraft?.id === id) mockDraft.status = "running";
     return { id, status: "running" };
   },
   async getSession(id) {
@@ -333,7 +379,7 @@ const mockApi: Api = {
   },
   async listSessions() {
     await delay(150);
-    return MOCK_SESSIONS_LIST.map((s) => ({
+    const items: SessionListItem[] = MOCK_SESSIONS_LIST.map((s) => ({
       id: s.id,
       name: s.name,
       filename: s.filename,
@@ -348,6 +394,11 @@ const mockApi: Api = {
       },
       created_at: s.created_at,
     }));
+    if (!mockDraft) return items;
+    return [{ id: mockDraft.id, name: mockDraft.name, filename: mockDraft.filename,
+      goal: mockDraft.goal, status: mockDraft.status === "uploaded" ? "uploaded" : mockStatus(),
+      routing_decision: null, created_at: mockDraft.updated_at },
+      ...items.filter(s => s.id !== mockDraft!.id)];
   },
   async renameSession(id, name) {
     mockSessionName = name;

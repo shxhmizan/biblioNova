@@ -2,15 +2,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FilePlus2, History, Info, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Compass, TrendingUp, FilePlus2, FileText, History, Info, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { AccountButton } from "@/components/auth/guest-banner";
 
 const NAV_ITEMS = [
+  { href: "/trending", label: "Trending", icon: TrendingUp },
+  { href: "/discover", label: "Discover", icon: Compass },
   { href: "/analyze", label: "New Analysis", icon: FilePlus2 },
   { href: "/sessions", label: "Sessions", icon: History },
+  { href: "/reports", label: "Report Generation", icon: FileText },
   { href: "/about", label: "About", icon: Info },
 ];
 
@@ -69,12 +73,7 @@ export function Sidebar({ className, collapsed = false, onToggle }: { className?
       </nav>
 
       <div className={cn("flex items-center justify-between border-t border-sidebar-border py-4 shadow-[inset_0_1px_0_var(--surface-highlight)]", collapsed ? "flex-col gap-3 px-2" : "px-4")}>
-        <div className="flex items-center gap-2">
-          <div title="Researcher" aria-label="Researcher" className="flex size-8 items-center justify-center rounded-full border border-sidebar-border bg-sidebar-accent text-xs font-medium text-sidebar-accent-foreground shadow-[inset_0_1px_0_var(--surface-highlight)]">
-            R
-          </div>
-          {!collapsed && <span className="text-xs text-sidebar-foreground/60">Researcher</span>}
-        </div>
+        <AccountButton collapsed={collapsed} />
         <ThemeToggle />
       </div>
     </div>
