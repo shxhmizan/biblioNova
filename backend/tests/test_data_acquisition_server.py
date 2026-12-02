@@ -95,11 +95,13 @@ def test_to_bibtex_preserves_times_cited_via_note_field():
     assert "note = {Times Cited: 12}" in entry
 
 
-def test_to_bibtex_omits_note_when_uncited():
+def test_to_bibtex_preserves_explicit_zero_but_omits_unknown():
     uncited = {**RECORD_A, "doi": "10.1/uncited", "times_cited": 0}
     result = bibtex.to_bibtex([uncited])
     entry = result["records"][0]["bibtex_entry"]
-    assert "note = " not in entry
+    assert "note = {Times Cited: 0}" in entry
+    unknown = bibtex.to_bibtex([{**uncited, "times_cited": None}])["records"][0]["bibtex_entry"]
+    assert "note = " not in unknown
 
 
 def test_to_bibtex_arxiv_venue_falls_back_to_preprint_id():
@@ -160,7 +162,7 @@ def test_normalize_openalex_work_handles_missing_optional_fields():
     assert normalized["authors"] == []
     assert normalized["abstract"] == ""
     assert normalized["doi"] == ""
-    assert normalized["times_cited"] == 0
+    assert normalized["times_cited"] is None
     assert normalized["is_oa"] is False
 
 
@@ -186,5 +188,5 @@ def test_normalize_arxiv_entry_extracts_and_flattens_whitespace():
     assert normalized["year"] == 2023
     assert normalized["authors"] == ["Jane Roe", "John Doe"]
     assert normalized["source"] == "arxiv"
-    assert normalized["times_cited"] == 0
+    assert normalized["times_cited"] is None
     assert normalized["is_oa"] is True

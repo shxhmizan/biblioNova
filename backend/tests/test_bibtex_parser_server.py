@@ -80,3 +80,47 @@ def test_extract_metadata_computes_year_range_and_uniques():
     assert metadata["year_max"] == 2020
     assert metadata["unique_authors"] == 3
     assert metadata["skipped_count"] == 1
+
+
+def test_scopus_conference_aliases_and_unknown_citation_counts():
+    text = """@CONFERENCE{same,author={Ali},title={Study},year={2025},journal={Proceedings},
+    source={Scopus},doi={10.example/a},note={Cited by: 0},author_keywords={Agents; Reliability}}
+    @CONFERENCE{same,author={Ali},title={Another record},year={2025},journal={Proceedings},
+    source={Scopus},doi={10.example/b}}
+    @patent{unknown,title={Unsupported substantive record},year={2025}}
+    @comment{Export header}"""
+    result = parsing.parse_bibtex(text)
+    assert result["blocks_found"] == 4
+    assert result["total_entries_found"] == 3
+    assert (
+        result["valid_count"] == 2
+        and result["skipped_count"] == 1
+        and result["excluded_count"] == 1
+    )
+    first, second = result["records"]
+    assert first["entry_type"] == "inproceedings" and first["original_entry_type"] == "conference"
+    assert first["journal"] == "Proceedings" and first["venue_field"] == "journal"
+    assert first["times_cited"] == 0 and first["citation_count_known"]
+    assert second["times_cited"] is None and not second["citation_count_known"]
+    assert first["id"] != second["id"] and second["original_citation_key"] == "same"
+    assert first["keywords"] == "Agents; Reliability" and first["provenance"]["source"] == "Scopus"
+
+
+def test_permitted_real_scopus_sample_accounting():
+    import os
+    from pathlib import Path
+
+    import pytest
+
+    path = os.environ.get("REPORT_SCOPUS_SAMPLE")
+    if not path:
+        pytest.skip("Opt-in local real-document check; sample is not bundled")
+    result = parsing.parse_bibtex(Path(path).read_text())
+    assert result["blocks_found"] == 50 and result["total_entries_found"] == 50
+    assert result["valid_count"] == 50 and result["skipped_count"] == 0
+    assert sum(r["original_entry_type"] == "conference" for r in result["records"]) == 21
+    assert all(
+        all(r.get(k) for k in ("title", "author", "year", "doi", "abstract"))
+        for r in result["records"]
+    )
+    assert len({r["id"] for r in result["records"]}) == 50

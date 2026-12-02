@@ -181,7 +181,7 @@ class AcquisitionCandidate(BaseModel):
     venue: str
     abstract: str
     doi: str
-    times_cited: int
+    times_cited: int | None
     is_oa: bool
     url: str
     bibtex_key: str
