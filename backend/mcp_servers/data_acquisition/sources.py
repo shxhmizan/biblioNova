@@ -57,7 +57,7 @@ def normalize_openalex_work(work: dict) -> dict:
         "venue": venue,
         "abstract": _reconstruct_abstract(work.get("abstract_inverted_index")),
         "doi": doi,
-        "times_cited": work.get("cited_by_count", 0) or 0,
+        "times_cited": work.get("cited_by_count"),
         "is_oa": bool((work.get("open_access") or {}).get("is_oa", False)),
         "url": work.get("id", ""),
     }
@@ -108,7 +108,9 @@ async def search_openalex(
                     record = normalize_openalex_work(work)
                     key = record["source_id"]
                     if key and key not in seen:
-                        seen.add(key); records.append(record); added += 1
+                        seen.add(key)
+                        records.append(record)
+                        added += 1
                 if not added or len(works) < params["per_page"]:
                     break
                 params["page"] += 1
@@ -154,7 +156,7 @@ def normalize_arxiv_entry(entry: ET.Element) -> dict:
         "venue": "arXiv",
         "abstract": summary,
         "doi": "",
-        "times_cited": 0,
+        "times_cited": None,
         "is_oa": True,
         "url": url,
     }
@@ -171,7 +173,9 @@ async def search_arxiv(
     if year_from is not None or year_to is not None:
         start_year = year_from or 1900
         end_year = year_to or 2100
-        search_query = f"({search_query}) AND submittedDate:[{start_year}01010000 TO {end_year}12312359]"
+        search_query = (
+            f"({search_query}) AND submittedDate:[{start_year}01010000 TO {end_year}12312359]"
+        )
     params = {
         "search_query": search_query,
         "start": 0,
@@ -203,7 +207,8 @@ async def search_arxiv(
                     key = record["source_id"]
                     if not key or "/api/errors" in key or key in seen:
                         continue
-                    seen.add(key); added += 1
+                    seen.add(key)
+                    added += 1
                     year = record["year"]
                     if year_from is not None and (year is None or year < year_from):
                         continue

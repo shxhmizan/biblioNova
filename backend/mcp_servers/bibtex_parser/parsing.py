@@ -13,18 +13,27 @@ from collections import Counter
 import bibtexparser
 from bibtexparser.bparser import BibTexParser
 
-_RECORD_TYPES = {"article", "inproceedings", "proceedings", "incollection", "book", "misc"}
+_RECORD_TYPES = {
+    "article",
+    "inproceedings",
+    "proceedings",
+    "incollection",
+    "book",
+    "misc",
+    "conference",
+}
 
 _REQUIRED_FIELDS: dict[str, set[str]] = {
     "article": {"author", "title", "journal", "year"},
     "inproceedings": {"author", "title", "booktitle", "year"},
+    "conference": {"author", "title", "year"},
     "proceedings": {"title", "year"},
     "incollection": {"author", "title", "booktitle", "year"},
     "book": {"author", "title", "year"},
     "misc": {"title", "year"},
 }
 
-_TIMES_CITED_RE = re.compile(r"times cited:\s*(\d+)", re.IGNORECASE)
+_TIMES_CITED_RE = re.compile(r"(?:times cited|cited by):\s*(\d+)", re.IGNORECASE)
 
 
 def split_entries(raw: str) -> list[str]:
@@ -56,10 +65,10 @@ def _entry_type(block: str) -> str:
     return match.group(1).lower() if match else ""
 
 
-def _parse_times_cited(entry: dict) -> int:
+def _parse_times_cited(entry: dict) -> int | None:
     note = entry.get("note", "")
     match = _TIMES_CITED_RE.search(note)
-    return int(match.group(1)) if match else 0
+    return int(match.group(1)) if match else None
 
 
 def _parse_year(entry: dict) -> int | None:
@@ -95,13 +104,27 @@ def parse_bibtex(content: str) -> dict:
     records: list[dict] = []
     skipped: list[dict] = []
     seen_keys: set[str] = set()
+    seen_dois: dict[str, str] = {}
     considered = 0
+    excluded = []
 
     for block in blocks:
         entry_type = _entry_type(block)
-        if entry_type not in _RECORD_TYPES:
-            continue  # @comment / @string / @preamble etc. are not literature records
+        if entry_type in {"comment", "string", "preamble"}:
+            excluded.append(
+                {"entry_type": entry_type, "reason": "BibTeX directive, not a literature record"}
+            )
+            continue
         considered += 1
+        if entry_type not in _RECORD_TYPES:
+            skipped.append(
+                {
+                    "key": None,
+                    "entry_type": entry_type,
+                    "reason": "unsupported substantive entry type",
+                }
+            )
+            continue
 
         parser = BibTexParser(common_strings=True)
         parser.ignore_nonstandard_types = False
@@ -118,6 +141,14 @@ def parse_bibtex(content: str) -> dict:
         entry = db.entries[0]
         key = entry.get("ID", "")
 
+        original_key = key
+        doi = entry.get("doi", "").strip().casefold()
+        if key in seen_keys and doi and seen_dois.get(key) and doi != seen_dois[key]:
+            # Scopus can reuse author-year keys for distinct DOI records.
+            suffix = 2
+            while f"{original_key}__{suffix}" in seen_keys:
+                suffix += 1
+            key = f"{original_key}__{suffix}"
         if key in seen_keys:
             skipped.append({"key": key, "reason": f"duplicate citation key: {key}"})
             continue
@@ -136,10 +167,17 @@ def parse_bibtex(content: str) -> dict:
             continue
 
         seen_keys.add(key)
+        seen_dois[key] = doi
         records.append(
             {
                 "id": key,
-                "entry_type": entry_type,
+                "original_citation_key": original_key,
+                "entry_type": "inproceedings" if entry_type == "conference" else entry_type,
+                "original_entry_type": entry_type,
+                "provenance": {
+                    "source": entry.get("source", "BibTeX"),
+                    "parser_version": "scopus-v2",
+                },
                 "author": entry.get("author", ""),
                 "title": entry.get("title", ""),
                 "journal": entry.get("journal") or entry.get("booktitle") or "",
@@ -148,7 +186,30 @@ def parse_bibtex(content: str) -> dict:
                 "number": entry.get("number", ""),
                 "pages": entry.get("pages", ""),
                 "doi": entry.get("doi", ""),
-                "keywords": entry.get("keywords", ""),
+                "keywords": "; ".join(
+                    dict.fromkeys(
+                        k.strip()
+                        for field in (
+                            "keywords",
+                            "author_keywords",
+                            "index_keywords",
+                            "keywords-plus",
+                        )
+                        for k in entry.get(field, "").split(";")
+                        if k.strip()
+                    )
+                ),
+                "keyword_fields": {
+                    k: entry[k]
+                    for k in ("keywords", "author_keywords", "index_keywords", "keywords-plus")
+                    if k in entry
+                },
+                "citation_count_known": _parse_times_cited(entry) is not None,
+                "venue_field": "journal"
+                if entry.get("journal")
+                else "booktitle"
+                if entry.get("booktitle")
+                else None,
                 "abstract": entry.get("abstract", ""),
                 "times_cited": _parse_times_cited(entry),
                 "cited_references": _parse_cited_references(entry),
@@ -156,6 +217,10 @@ def parse_bibtex(content: str) -> dict:
         )
 
     return {
+        "parser_version": "scopus-v2",
+        "blocks_found": len(blocks),
+        "excluded": excluded,
+        "excluded_count": len(excluded),
         "records": records,
         "skipped": skipped,
         "total_entries_found": considered,
@@ -185,6 +250,8 @@ def extract_metadata(records: list[dict], skipped: list[dict] | None = None) -> 
         "skipped_count": len(skipped),
         "year_min": min(years) if years else None,
         "year_max": max(years) if years else None,
+        "citation_counts_known": sum(r.get("times_cited") is not None for r in records),
+        "citation_counts_missing": sum(r.get("times_cited") is None for r in records),
         "unique_authors": len(authors),
         "unique_journals": len(journals),
         "skipped": skipped,
