@@ -86,6 +86,7 @@ export interface SessionSummary {
 }
 
 export interface SessionDetail {
+  is_saved?: boolean;
   id: string;
   name: string;
   filename: string;
@@ -237,6 +238,13 @@ export interface ScienceMappingResult {
   bibliographic_coupling_analysis?: CocitationAnalysis;
 }
 
+export interface ClusterPaper {
+  id: string;
+  title: string;
+  doi: string;
+  url: string;
+}
+
 export interface SemanticCluster {
   cluster_id: number;
   label: string;
@@ -244,6 +252,7 @@ export interface SemanticCluster {
   top_keywords: string[];
   representative_titles: string[];
   record_ids: string[];
+  papers?: ClusterPaper[];
 }
 
 export interface TextMiningResult {
@@ -325,7 +334,7 @@ export interface AcquisitionCandidate {
   venue: string;
   abstract: string;
   doi: string;
-  times_cited: number;
+  times_cited: number | null;
   is_oa: boolean;
   url: string;
   bibtex_key: string;

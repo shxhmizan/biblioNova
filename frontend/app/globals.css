@@ -10,6 +10,7 @@
   --font-sans: var(--font-inter);
   --font-mono: var(--font-jetbrains-mono);
   --font-heading: var(--font-inter);
+  --font-editorial: var(--font-playfair-display), Georgia, serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -346,6 +347,14 @@
 /* The rest of the interface stays still rather than crossfading the whole screen. */
 ::view-transition-old(root) { animation: none; opacity: 0; }
 ::view-transition-new(root) { animation: none; }
+/* Keep the fixed sign-in card above the composer's transition snapshots. */
+.auth-suggestion { view-transition-name: auth-suggestion; }
+::view-transition-group(auth-suggestion) {
+  z-index: 40;
+  animation: none;
+}
+::view-transition-old(auth-suggestion) { animation: none; opacity: 0; }
+::view-transition-new(auth-suggestion) { animation: none; mix-blend-mode: normal; }
 @keyframes morph-out { to { opacity: 0; } }
 @keyframes morph-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
@@ -373,4 +382,33 @@
 ::view-transition-new(research-question) { animation: morph-in 180ms 60ms ease-out both; }
 @media (prefers-reduced-motion: reduce) {
   .morph-question { view-transition-name: none; }
+}
+
+.page-heading-ink {
+  background: linear-gradient(110deg, var(--foreground) 20%, var(--primary) 48%, var(--foreground) 76%);
+  background-size: 240% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .page-heading { animation: page-heading-enter 650ms var(--motion-ease) both; }
+  .page-heading-ink { animation: page-heading-sheen 12s ease-in-out infinite alternate; }
+  .page-heading-caption { animation: page-heading-enter 650ms 100ms var(--motion-ease) both; }
+  .page-heading-rule {
+    transform-origin: left;
+    animation: page-heading-draw 800ms 150ms var(--motion-ease) both;
+  }
+}
+@keyframes page-heading-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes page-heading-sheen {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+@keyframes page-heading-draw {
+  from { opacity: 0; transform: scaleX(0); }
+  to { opacity: 1; transform: scaleX(1); }
 }
