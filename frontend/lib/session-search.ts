@@ -19,7 +19,7 @@ export function matchesSessionFilter(session: SessionListItem, filter: SessionFi
 export function findSessions(sessions: SessionListItem[], query: string, filter: SessionFilter, sort: SessionSort) {
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return sessions.filter((session) => {
-    const text = [session.name, session.filename, session.goal, session.id, session.status.replaceAll("_", " ")].join(" ").toLowerCase();
+    const text = [session.name, session.filename, session.goal, session.id, session.status.replaceAll("_", " "), ["uploaded", "awaiting_selection"].includes(session.status) ? "draft" : ""].join(" ").toLowerCase();
     return matchesSessionFilter(session, filter) && tokens.every((token) => text.includes(token));
   }).sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) :
     (sort === "oldest" ? 1 : -1) * (Date.parse(a.created_at) - Date.parse(b.created_at)));

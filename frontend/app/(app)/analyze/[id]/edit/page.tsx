@@ -12,10 +12,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { LinkButton } from "@/components/link-button";
 import { api, ApiError } from "@/lib/api";
 import type { SessionDraft } from "@/lib/types";
+import { useAuth } from "@/components/auth/auth-provider";
 
 export default function EditSessionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = React.use(params);
   const router = useRouter();
+  const { user, openSignIn } = useAuth();
   const [draft, setDraft] = React.useState<SessionDraft | null>(null);
   const [name, setName] = React.useState("");
   const [goal, setGoal] = React.useState("");
@@ -68,15 +70,16 @@ export default function EditSessionPage({ params }: { params: Promise<{ id: stri
       if (run) {
         await api.triggerAnalysis(id);
         router.push(`/analyze/${id}/progress`);
-      } else { setNotice("Draft saved. You can return to it from Sessions."); }
+      } else if (!user) { openSignIn(id); }
+      else { setNotice("Draft saved. You can return to it from Sessions."); }
     } catch (err) { setError(err instanceof ApiError ? err.message : "Could not save or start this draft. Please try again."); }
     finally { setBusy(false); }
   }
 
   return <div className="min-h-svh">
-    <Topbar breadcrumb={[{ label: "Sessions", href: "/sessions" }, { label: "Edit draft" }]} />
+    <Topbar breadcrumb={[{ label: "Sessions", href: "/sessions" }, { label: "Edit draft" }]} status={draft ? "uploaded" : undefined} />
     <div className="mx-auto max-w-4xl space-y-6 px-5 py-10 md:px-10">
-      <header><p className="text-xs font-semibold uppercase tracking-widest text-primary">Draft session</p><h1 className="mt-2 text-3xl font-semibold tracking-tight">Continue your research brief</h1><p className="mt-2 text-sm text-muted-foreground">Edit your dataset and goal, save for later, or start analysis.</p></header>
+      <header><p className="font-editorial text-sm font-semibold tracking-widest text-primary">Draft session</p><h1 className="mt-2 text-3xl font-semibold tracking-tight">Continue your research brief</h1><p className="mt-2 text-sm text-muted-foreground">Edit your dataset and goal, save for later, or start analysis.</p></header>
       {error && <div role="alert" className="rounded-xl border border-destructive/30 p-4 text-sm text-destructive">{error}</div>}
       {!draft ? error ? <LinkButton href="/sessions" variant="outline">Back to Sessions</LinkButton> : <p role="status">Loading draft…</p> : <>
         <fieldset disabled={busy} className="space-y-5 disabled:opacity-70">

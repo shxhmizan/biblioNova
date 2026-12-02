@@ -7,9 +7,14 @@ import { Maximize2, Minimize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { categoricalColor } from "@/lib/chart-colors";
 import { cn } from "@/lib/utils";
+import { supportsWebGL2 } from "@/lib/webgl-support";
 import type { ForceGraphMethods } from "react-force-graph-2d";
 
 const ForceGraph2D = dynamic(() => import("react-force-graph-2d"), { ssr: false });
+const NetworkGraph3D = dynamic(() => import("@/components/network-graph-3d"), {
+  ssr: false,
+  loading: () => <div role="status" className="flex h-[480px] items-center justify-center text-sm text-muted-foreground">Loading 3D map…</div>,
+});
 
 export interface NetworkNode {
   id: string;
@@ -69,6 +74,8 @@ export function NetworkGraph({
   // effectively-broken level — gate resize-driven refits on a real settle.
   const settledRef = React.useRef(false);
   const [fullscreen, setFullscreen] = React.useState(false);
+  const [dimension, setDimension] = React.useState<"2d" | "3d">("2d");
+  const [viewNotice, setViewNotice] = React.useState("");
   const [dims, setDims] = React.useState({ width: 640, height: 480 });
 
   React.useEffect(() => {
@@ -218,9 +225,20 @@ export function NetworkGraph({
         fullscreen && "fixed inset-4 z-50 shadow-2xl"
       )}
     >
-      <div className="absolute right-2 top-2 z-10 flex items-center gap-2">
+      <div className="absolute left-2 right-2 top-2 z-10 flex items-start justify-between gap-2">
+        <div role="group" aria-label="Network dimensions" className="flex shrink-0 gap-0.5 rounded-lg border border-border bg-card/95 p-0.5 backdrop-blur">
+          {(["2d", "3d"] as const).map(view => <Button key={view} size="sm" variant={dimension === view ? "secondary" : "ghost"} aria-pressed={dimension === view} onClick={() => {
+            if (dimension === view) return;
+            if (view === "3d" && !supportsWebGL2()) { setViewNotice("3D needs WebGL2 support. The 2D map is still available."); return; }
+            configuredRef.current = false;
+            settledRef.current = false;
+            setViewNotice("");
+            setDimension(view);
+          }} className="h-7 px-3">{view.toUpperCase()}</Button>)}
+        </div>
+        <div className="flex min-w-0 items-center gap-2">
         {clusterLabels && (
-          <div className="hidden items-center gap-3 rounded-lg border border-border bg-card/90 px-2.5 py-1.5 text-[11px] text-muted-foreground shadow-[inset_0_1px_0_var(--surface-highlight)] backdrop-blur sm:flex">
+          <div className="hidden min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 rounded-lg border border-border bg-card/90 px-2.5 py-1.5 text-[11px] text-muted-foreground shadow-[inset_0_1px_0_var(--surface-highlight)] backdrop-blur sm:flex">
             {clusterLabels.map((label, i) => (
               <span key={label} className="flex items-center gap-1.5">
                 <span
@@ -242,9 +260,10 @@ export function NetworkGraph({
         >
           {fullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
         </Button>
+        </div>
       </div>
 
-      <ForceGraph2D
+      {dimension === "3d" ? <NetworkGraph3D nodes={nodes} links={links} mode={mode} width={dims.width} height={fullscreen ? dims.height : 480} /> : <ForceGraph2D
         ref={fgRef}
         width={dims.width}
         height={fullscreen ? dims.height : 480}
@@ -268,7 +287,9 @@ export function NetworkGraph({
         cooldownTicks={300}
         onEngineTick={configureForces}
         onEngineStop={handleEngineStop}
-      />
+      />}
+      {viewNotice && <p role="status" className="absolute bottom-3 left-3 right-3 rounded-lg border border-border bg-card/95 p-3 text-sm text-muted-foreground">{viewNotice}</p>}
+      <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{dimension === "3d" ? "3D layout" : "2D layout"} · Same nodes, links and weights. Layout distances do not establish research gaps.</p>
     </div>
   );
 }

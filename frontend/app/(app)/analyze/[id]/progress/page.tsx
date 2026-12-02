@@ -105,7 +105,7 @@ export default function ProgressPage({ params }: { params: Promise<{ id: string 
   const [logOpen, setLogOpen] = React.useState(true);
   const [elapsedMs, setElapsedMs] = React.useState(0);
   const startRef = React.useRef<number>(0);
-  const logEndRef = React.useRef<HTMLDivElement>(null);
+  const logRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -125,6 +125,10 @@ export default function ProgressPage({ params }: { params: Promise<{ id: string 
       setSession(sess);
       setEvents(evts);
 
+      if (sess.status === "uploaded" || sess.status === "awaiting_selection") {
+        router.replace(`/analyze/${id}/edit`);
+        return;
+      }
       if (sess.status === "completed") {
         redirectTimer = setTimeout(() => router.push(`/analyze/${id}`), 900);
         return;
@@ -147,8 +151,11 @@ export default function ProgressPage({ params }: { params: Promise<{ id: string 
   }, [id, router]);
 
   React.useEffect(() => {
-    if (logOpen) logEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [events, logOpen]);
+    // Follow new entries inside the panel without scrolling the surrounding page.
+    if (logOpen && logRef.current) {
+      logRef.current.scrollTop = logRef.current.scrollHeight;
+    }
+  }, [events.length, logOpen]);
 
   const agentStates = deriveAgentStates(events);
   const doneOrSkipped = PIPELINE_AGENTS.filter((a) =>
@@ -192,7 +199,7 @@ export default function ProgressPage({ params }: { params: Promise<{ id: string 
 
         {/* Coordinator decision card */}
         <div className="surface-raised rounded-2xl p-5">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <span className="font-editorial text-sm font-medium tracking-wide text-muted-foreground">
             Coordinator
           </span>
           <p className="mt-2 text-sm text-foreground">{session?.goal ?? "…"}</p>
@@ -274,14 +281,13 @@ export default function ProgressPage({ params }: { params: Promise<{ id: string 
                 {logOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
               </button>
               {logOpen && (
-                <div className="max-h-72 space-y-1 overflow-y-auto border-t px-4 py-3">
+                <div ref={logRef} className="h-72 space-y-1 overflow-y-auto border-t px-4 py-3">
                   {events.length === 0 && (
                     <p className="text-xs text-muted-foreground">Waiting for the first step…</p>
                   )}
                   {events.map((event, i) => (
                     <McpLogLine key={i} event={event} />
                   ))}
-                  <div ref={logEndRef} />
                 </div>
               )}
             </div>

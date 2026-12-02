@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { findSessions, matchesSessionFilter, sessionHref, type SessionFilter, type SessionSort } from "@/lib/session-search";
 import { ArrowRight, ChevronLeft, ChevronRight, FolderOpen, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Topbar } from "@/components/layout/topbar";
+import { PageHeading } from "@/components/page-heading";
 import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -29,6 +30,8 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { LinkButton } from "@/components/link-button";
 import { api } from "@/lib/api";
+import { useAuth } from "@/components/auth/auth-provider";
+import { API_MODE } from "@/lib/api";
 import {
   AGENT_LABELS,
   SPECIALIST_AGENTS,
@@ -57,6 +60,7 @@ function formatDate(iso: string): string {
 }
 
 export default function SessionsPage() {
+  const { user, ready, openSignIn } = useAuth();
   const [sessions, setSessions] = React.useState<SessionListItem[] | null>(null);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
@@ -72,11 +76,13 @@ export default function SessionsPage() {
   const currentPage = Math.min(page, pageCount - 1);
   const visible = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
   const load = React.useCallback(() => {
-    api.listSessions().then((items) => {
+    if (!ready) return;
+    const request = !user && API_MODE !== "mock" ? Promise.resolve([]) : api.listSessions();
+    request.then((items) => {
       setSessions(items);
       setLoadError(null);
     }).catch(() => setLoadError("Couldn't load your sessions. Please try again."));
-  }, []);
+  }, [ready, user]);
 
   React.useEffect(load, [load]);
 
@@ -99,13 +105,10 @@ export default function SessionsPage() {
       <Topbar breadcrumb={[{ label: "Sessions" }]} />
 
       <div className="mx-auto max-w-7xl px-4 py-8 md:px-6">
-        <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <span className="text-[10px] font-semibold tracking-[0.16em] text-primary uppercase">Research archive</span>
-            <h1 className="mt-2 text-3xl font-semibold tracking-[-0.035em]">Analysis sessions</h1>
-            <p className="mt-2 text-sm text-muted-foreground">Return to a completed evidence trail or continue work in progress.</p>
-          </div>
-          <LinkButton href="/analyze" className="rounded-xl"><Plus className="size-4" /> New analysis</LinkButton>
+        <div className="mb-7">
+          <PageHeading title={<>Analysis <em>sessions</em></>} description="Return to a completed evidence trail or continue work in progress.">
+            <LinkButton href="/analyze" className="rounded-xl"><Plus className="size-4" /> New analysis</LinkButton>
+          </PageHeading>
         </div>
         {loadError && <div role="alert" className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-destructive/30 p-4 text-sm"><p>{loadError}</p><Button variant="outline" onClick={load}>Try again</Button></div>}
         {sessions === null && !loadError && (
@@ -119,13 +122,14 @@ export default function SessionsPage() {
         {sessions?.length === 0 && (
           <div className="surface-inset flex flex-col items-center gap-3 rounded-2xl border-dashed py-20 text-center">
             <span className="flex size-14 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-[inset_0_1px_0_var(--surface-highlight)]"><FolderOpen className="size-7" strokeWidth={1.5} /></span>
-            <p className="text-sm font-medium text-foreground">No analyses yet</p>
+            <p className="text-sm font-medium text-foreground">{!user && API_MODE !== "mock" ? "Your research history starts here" : "No analyses yet"}</p>
             <p className="max-w-xs text-xs text-muted-foreground">
-              Upload a BibTeX dataset and state a research goal to run your first analysis.
+              {!user && API_MODE !== "mock" ? "Explore as a guest. Sign in when you’re ready to keep an analysis in your private history." : "Upload a BibTeX dataset and state a research goal to run your first analysis."}
             </p>
             <LinkButton href="/analyze" size="sm" className="mt-2">
               Start Analysis
             </LinkButton>
+            {!user && API_MODE !== "mock" && <Button variant="outline" onClick={() => openSignIn()}>Sign in to view saved sessions</Button>}
           </div>
         )}
 

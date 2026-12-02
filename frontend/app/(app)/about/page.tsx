@@ -1,5 +1,5 @@
 import { Topbar } from "@/components/layout/topbar";
-import { BrandLogo } from "@/components/brand-logo";
+import { PageHeading } from "@/components/page-heading";
 
 const AGENTS = [
   { name: "Coordinator", description: "Interprets the research goal and selectively activates specialists." },
@@ -15,14 +15,7 @@ export default function AboutPage() {
     <div className="min-h-svh">
       <Topbar breadcrumb={[{ label: "About" }]} />
       <div className="mx-auto max-w-2xl space-y-8 px-4 py-10 md:px-6">
-        <div>
-          <span className="text-[10px] font-semibold tracking-[0.16em] text-primary uppercase">The instrument</span>
-          <h1 className="mt-3"><BrandLogo className="origin-left scale-125 my-3" /></h1>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Agentic AI System with Model Context Protocol (MCP)-Based Integration for Automated
-            Bibliometric Analysis — a Final Year Project at Universiti Teknologi MARA.
-          </p>
-        </div>
+        <PageHeading title={<>About <em>BiblioNova</em></>} description="Agentic AI System with Model Context Protocol (MCP)-Based Integration for Automated Bibliometric Analysis — a Final Year Project at Universiti Teknologi MARA." />
 
         <div className="surface-raised rounded-2xl p-5">
           <h2 className="mb-3 text-base font-semibold text-foreground">Why it&apos;s different</h2>

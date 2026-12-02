@@ -22,7 +22,7 @@ export function StatCard({
       )}
     >
       <div className="flex items-center justify-between text-muted-foreground">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.14em]">{label}</span>
+        <span className="font-editorial text-sm font-semibold tracking-[0.14em]">{label}</span>
         {Icon && <Icon className="size-4 text-primary/75" strokeWidth={1.8} />}
       </div>
       <span className="font-mono-tabular text-2xl font-semibold tracking-tight text-foreground">{value}</span>
