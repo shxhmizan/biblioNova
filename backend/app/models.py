@@ -21,6 +21,8 @@ class AnalysisSession(Base):
     __tablename__ = "sessions"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    guest_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     name: Mapped[str] = mapped_column(String(255))
     filename: Mapped[str] = mapped_column(String(255))
     goal: Mapped[str] = mapped_column(Text)
@@ -61,6 +63,10 @@ class AnalysisSession(Base):
     chat_messages: Mapped[list["ChatMessage"]] = relationship(
         back_populates="session", cascade="all, delete-orphan"
     )
+
+    @property
+    def is_saved(self) -> bool:
+        return self.user_id is not None
 
 
 class AgentEvent(Base):
@@ -130,3 +136,8 @@ class ChatMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     session: Mapped[AnalysisSession] = relationship(back_populates="chat_messages")
+
+# Import after legacy models so both API and Alembic register proposal tables.
+from app.reporting.models import (  # noqa: E402,F401
+    ReportProject, ReportRevision, ReportPaper, ReportPassage, ReportFile, ReportJob, ReportScheduler,
+)

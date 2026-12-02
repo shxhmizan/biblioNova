@@ -74,3 +74,25 @@ def render_pdf(report: Report) -> tuple[bytes, int]:
                 story.append(Paragraph(escape(item) or " ", styles["BodyText"])); story.append(Spacer(1, .06 * inch))
     SimpleDocTemplate(buffer, pagesize=LETTER, rightMargin=.7*inch, leftMargin=.7*inch, title=report.title or "Research report").build(story)
     pdf = buffer.getvalue(); return pdf, len(PdfReader(io.BytesIO(pdf)).pages)
+
+
+def render_analysis_overview(session: AnalysisSession, results: dict[str, dict]) -> tuple[bytes, int]:
+    """Render saved findings using a transient report; never create or modify a draft."""
+    content, _ = build_draft(session, results)
+    stats = session.corpus_stats or {}
+    content["corpus"] = (
+        f"{stats.get('valid_count', 0)} publications | "
+        f"{stats.get('unique_authors', 0)} unique authors | "
+        f"Years: {stats.get('year_min') or 'n/a'} to {stats.get('year_max') or 'n/a'}"
+    )
+    citation = results.get("bibliometric_analyst", {}).get("citation_analysis")
+    if citation:
+        content["corpus"] += f"\n{citation.get('total_citations', 0)} citations | Average citations per paper: {citation.get('average_citations_per_paper', 0):.1f}"
+    clusters = results.get("text_mining", {}).get("clusters", [])
+    content["themes"] = "\n".join(f"{c.get('label', 'Unnamed cluster')}: {c.get('size', 0)} papers" for c in clusters) or "No semantic clusters were stored."
+    report = Report(
+        title=f"{session.name} - Analysis overview", author="",
+        content=content,
+        included_sections=["overview", "corpus", "findings", "mapping", "themes", "gaps", "recommendations", "limitations"],
+    )
+    return render_pdf(report)

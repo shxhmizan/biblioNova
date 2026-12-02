@@ -26,6 +26,10 @@ def trigger_analysis(
         raise HTTPException(status_code=404, detail="Session not found")
     if session.status == "running":
         raise HTTPException(status_code=409, detail="Analysis already running for this session")
+    if not session.goal.strip():
+        raise HTTPException(status_code=400, detail="Enter a research goal before running analysis")
+    if not session.parsed_records:
+        raise HTTPException(status_code=400, detail="Add a valid dataset before running analysis")
 
     session.status = "running"
     db.commit()

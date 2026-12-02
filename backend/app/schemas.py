@@ -27,6 +27,7 @@ class SessionCreateResponse(BaseModel):
 
 
 class SessionDetailResponse(BaseModel):
+    is_saved: bool
     id: str
     name: str
     filename: str

@@ -25,3 +25,7 @@ dev: db-up migrate
 
 test:
 	cd backend && uv run pytest
+
+.PHONY: report-worker
+report-worker:
+	cd backend && uv run python -m app.reporting.jobs

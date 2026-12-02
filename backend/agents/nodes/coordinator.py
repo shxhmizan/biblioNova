@@ -17,6 +17,7 @@ from agents.prompts_loader import load_prompt
 from agents.schemas import RoutingDecision
 from agents.state import GraphState
 from app.config import settings
+from app.llm_options import coordinator_options
 
 SPECIALIST_DESCRIPTIONS: dict[str, str] = {
     "bibliometric_analyst": (
@@ -34,11 +35,14 @@ DecisionFn = Callable[[str, dict, list[str]], Awaitable[RoutingDecision]]
 
 
 def build_routing_llm() -> ChatOpenAI:
+    options = coordinator_options(settings.orchestrator_model)
+    temperature = options.pop("temperature", None)
     return ChatOpenAI(
-        model=settings.openrouter_model,
+        model=settings.orchestrator_model,
         api_key=settings.openrouter_api_key,
         base_url=settings.openrouter_base_url,
-        temperature=0,
+        temperature=temperature,
+        extra_body=options or None,
         max_tokens=2048,
     )
 

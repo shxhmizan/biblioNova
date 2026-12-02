@@ -35,3 +35,7 @@ docker-compose.override.yml
 # Alembic local
 backend/*.db
 backend/*.sqlite3
+
+# Private report documents and exports
+backend/var/report-storage/
+var/report-storage/

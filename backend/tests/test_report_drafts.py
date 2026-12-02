@@ -1,7 +1,7 @@
 from app.models import AnalysisResult, AnalysisSession
 
 def _session(factory):
-    db = factory(); s = AnalysisSession(name="Demo", filename="demo.bib", goal="Map a topic", status="completed", raw_bib="", corpus_stats={"valid_count": 2, "skipped_count": 1, "year_min": 2020, "year_max": 2024}, parsed_records=[{"id":"r1","title":"Paper one","author":"A","year":"2020"}]); db.add(s); db.commit(); db.refresh(s)
+    db = factory(); s = AnalysisSession(user_id="11111111-1111-4111-8111-111111111111", name="Demo", filename="demo.bib", goal="Map a topic", status="completed", raw_bib="", corpus_stats={"valid_count": 2, "skipped_count": 1, "year_min": 2020, "year_max": 2024}, parsed_records=[{"id":"r1","title":"Paper one","author":"A","year":"2020"}]); db.add(s); db.commit(); db.refresh(s)
     sid = s.id; db.add(AnalysisResult(session_id=sid, agent_name="insights_reporting", result_json={"executive_summary":"Stored finding.", "gaps":[]})); db.commit(); db.close(); return sid
 
 def test_draft_reopens_edits_and_conflicts(client, db_session_factory):
