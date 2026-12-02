@@ -50,7 +50,9 @@ def _strip_spines(ax) -> None:
     ax.spines["right"].set_visible(False)
 
 
-def publication_trend_figure(years: list[int], publications_per_year: list[int]) -> bytes:
+def publication_trend_figure(
+    years: list[int], publications_per_year: list[int], *, integer_ticks: bool = False
+) -> bytes:
     fig, ax = plt.subplots(figsize=(6, 3), dpi=150)
     color = _CATEGORICAL_PALETTE[0]
     ax.plot(years, publications_per_year, color=color, linewidth=2, marker="o", markersize=3)
@@ -60,6 +62,10 @@ def publication_trend_figure(years: list[int], publications_per_year: list[int])
     ax.set_title("Publications per Year", fontsize=10, fontweight="bold")
     ax.grid(axis="y", linestyle="--", alpha=0.4, color=_GRIDLINE)
     ax.tick_params(labelsize=8)
+    if integer_ticks:
+        from matplotlib.ticker import MaxNLocator
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     _strip_spines(ax)
     fig.tight_layout()
     return _fig_to_png_bytes(fig)

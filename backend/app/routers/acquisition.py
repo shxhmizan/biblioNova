@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session as DBSession
 
 from app.db import get_db
+from app.auth import Actor, get_actor
 from app.models import AnalysisSession
 from app.schemas import (
     AcquisitionConfirmRequest,
@@ -37,9 +38,11 @@ def _slugify(text: str) -> str:
 
 @router.post("/search", response_model=AcquisitionSearchResponse, status_code=201)
 async def search_papers(
-    body: AcquisitionSearchRequest, db: DBSession = Depends(get_db)
+    body: AcquisitionSearchRequest, db: DBSession = Depends(get_db),
+    actor: Actor = Depends(get_actor),
 ) -> AcquisitionSearchResponse:
     session = AnalysisSession(
+        **actor.session_owner(),
         name=body.query[:255],
         filename=f"{_slugify(body.query)}.bib",
         goal="",

@@ -1,10 +1,23 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.auth import require_session_access
 from app.config import settings
-from app.routers import acquisition, analysis, chat, goals, health, reports, sessions
+from app.reporting.limits import ReportBodyLimit
+from app.routers import (
+    acquisition,
+    analysis,
+    chat,
+    goals,
+    health,
+    report_conversation,
+    report_projects,
+    reports,
+    sessions,
+)
 
 app = FastAPI(title="BiblioAgent API")
+app.add_middleware(ReportBodyLimit)
 
 app.add_middleware(
     CORSMiddleware,
@@ -16,12 +29,17 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 app.include_router(health.router)
 app.include_router(goals.router)
-app.include_router(sessions.router)
-app.include_router(acquisition.router)
-app.include_router(analysis.router)
-app.include_router(chat.router)
-app.include_router(reports.router)
+app.include_router(sessions.router, dependencies=[Depends(require_session_access)])
+app.include_router(acquisition.router, dependencies=[Depends(require_session_access)])
+app.include_router(analysis.router, dependencies=[Depends(require_session_access)])
+app.include_router(chat.router, dependencies=[Depends(require_session_access)])
+app.include_router(reports.router, dependencies=[Depends(require_session_access)])
+
+app.include_router(report_projects.router)
+
+app.include_router(report_conversation.router)

@@ -3,9 +3,53 @@ from app.models import AnalysisSession
 BIB = '@article{one, title={A study of agents}, author={Researcher, A}, year={2025}, journal={AI}}'
 
 
+def test_upload_is_saved_as_named_draft_without_a_goal(client, db_session_factory):
+    response = client.post("/sessions", files={"file": ("research-topic.bib", BIB, "text/plain")})
+    assert response.status_code == 201, response.text
+    sid = response.json()["id"]
+    assert response.json()["name"] == "research-topic"
+    assert response.json()["status"] == "uploaded"
+    with db_session_factory() as db:
+        session = db.get(AnalysisSession, sid)
+        assert session.goal == "" and session.raw_bib == BIB
+        assert session.user_id == "11111111-1111-4111-8111-111111111111"
+    assert [s["id"] for s in client.get("/sessions").json()] == [sid]
+    draft = client.get(f"/sessions/{sid}/draft")
+    assert draft.status_code == 200 and draft.json()["raw_bib"] == BIB
+    assert client.get(f"/sessions/{sid}/events").json() == []
+    assert client.post(f"/sessions/{sid}/analyze").status_code == 400
+    assert client.get(f"/sessions/{sid}").json()["status"] == "uploaded"
+
+
+def test_reopened_draft_starts_the_same_saved_session(client, monkeypatch):
+    import app.services.analysis_runner as runner
+    calls = []
+
+    async def fake_run(session_id):
+        calls.append(session_id)
+
+    monkeypatch.setattr(runner, "run_analysis", fake_run)
+    created = client.post("/sessions", files={"file": ("topic.bib", BIB, "text/plain")})
+    sid = created.json()["id"]
+    draft = client.get(f"/sessions/{sid}/draft").json()
+    edited = client.patch(f"/sessions/{sid}/draft", json=payload(draft, goal="Map publication trends"))
+    assert edited.status_code == 200
+    assert client.post(f"/sessions/{sid}/analyze").status_code == 200
+    assert calls == [sid]
+    sessions = client.get("/sessions").json()
+    assert len(sessions) == 1 and sessions[0]["status"] == "running"
+    assert client.get(f"/sessions/{sid}/draft").status_code == 409
+
+
+def test_invalid_upload_does_not_create_an_empty_draft(client):
+    response = client.post("/sessions", files={"file": ("empty.bib", "not bibtex", "text/plain")})
+    assert response.status_code == 400
+    assert client.get("/sessions").json() == []
+
+
 def seed(factory, status="uploaded", raw=BIB):
     with factory() as db:
-        session = AnalysisSession(name="Original", filename="original.bib", goal="Original goal", status=status,
+        session = AnalysisSession(user_id="11111111-1111-4111-8111-111111111111", name="Original", filename="original.bib", goal="Original goal", status=status,
                                   raw_bib=raw, corpus_stats={}, parsed_records=[])
         db.add(session); db.commit(); db.refresh(session)
         return session.id

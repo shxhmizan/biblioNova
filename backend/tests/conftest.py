@@ -8,6 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import Base, get_db
 from app.main import app
+from app.auth import Actor, get_actor
 
 
 @pytest.fixture()
@@ -37,6 +38,9 @@ def client(db_session_factory, monkeypatch) -> Generator[TestClient, None, None]
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_actor] = lambda: Actor(
+        user_id="11111111-1111-4111-8111-111111111111"
+    )
 
     # run_analysis is invoked as a background task, outside FastAPI's request
     # scope, so it can't pick up the get_db override above — it builds its own
@@ -49,3 +53,11 @@ def client(db_session_factory, monkeypatch) -> Generator[TestClient, None, None]
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def private_report_test_storage(tmp_path, monkeypatch):
+    """Fixture exports/uploads must never write into the application's saved files."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "report_storage_dir", str(tmp_path / "report-storage"))

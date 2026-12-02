@@ -148,3 +148,15 @@ async def insights_reporting_node(
         "results": {**results, "insights_reporting": gap_analysis.model_dump()},
         "summaries": updated_summaries,
     }
+
+
+async def draft_proposal_section(context: dict, model_info: dict, request_id: str):
+    """Separate proposal-writing entry point; preserve the analysis node's prompts/model.
+
+    A durable host job provides one approved section and scoped MCP passages. Output is
+    a suggestion, never an automatic replacement of a saved section.
+    """
+    from app.reporting.provider import generate
+    from app.reporting.schemas import SectionContent
+
+    return await generate(model_info, SectionContent, context, request_id)
