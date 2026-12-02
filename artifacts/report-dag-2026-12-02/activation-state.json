@@ -1,0 +1,8 @@
+{
+  "report_jobs": [],
+  "analysis_jobs": [],
+  "api_health": {
+    "status_code": 200
+  },
+  "workers_restarted": false
+}

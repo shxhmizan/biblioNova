@@ -1,5 +1,51 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Google/email sign-in and guest workspaces
+
+The public landing page and analysis tools work without an account. `/login`
+(`/signin` also works) and `/signup` use Supabase Auth for Google and
+email/password. A dismissible corner card offers sign-in, and a workspace
+banner prompts guests to sign in when saving a session.
+
+Selecting a valid BibTeX file immediately creates a named **Draft** and opens
+its editor, before any agents run. Add the research goal there and choose
+**Run Analysis**. Unfinished uploads and searches are labelled **Draft** in
+Sessions; opening one returns to the draft editor using the same session ID.
+
+Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in
+`frontend/.env.local`. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and the
+PostgreSQL `DATABASE_URL` in `backend/.env`. Only the publishable key belongs
+in the frontend. The backend verifies bearer tokens with Supabase before
+using their user ID; it never accepts an owner ID from the browser.
+
+In Supabase allow `http://localhost:3000/auth/callback` as an Auth redirect URL.
+Google's authorized redirect URI is the Supabase project's
+`https://<project-ref>.supabase.co/auth/v1/callback`. Email confirmation and
+reset links must return to the same browser/origin that started the PKCE flow.
+Custom SMTP is needed to deliver authentication emails beyond Supabase's
+restricted default email sender. Add production origins explicitly when deploying.
+
+From `backend/`, run `uv run alembic upgrade head`. With hosted Supabase,
+start the backend with `make backend` and the frontend with `make frontend`
+in separate terminals; a local Docker database is unnecessary.
+
+Guest analysis runs still need private processing rows in PostgreSQL so the
+background agents, reports, and chat work. They are protected by a random
+256-bit browser token (only its hash is stored in the database), and are
+excluded from saved history. **Save session** opens the sign-in dialog;
+after sign-in that specific run is transferred to the verified account.
+Signed-in users' new analyses are saved to their account automatically.
+Clearing browser storage loses access to unsaved guest runs; there is no
+automatic guest-row cleanup in this implementation. Mock mode cannot save
+real account history.
+
+Every session route, including report PDFs and search confirmations, checks
+ownership. RLS is enabled without browser policies on application tables:
+the frontend accesses them through FastAPI, not Supabase's Data API. The
+configured backend database role must be able to access those tables.
+Legacy unowned rows remain private and require an explicit ownership migration;
+local historical data is not copied by the schema migration.
+
 ## Getting Started
 
 First, run the development server:
@@ -65,3 +111,7 @@ A buildless version is available at `/brand/animation-preview/index.html` on the
 The result-limit field accepts whole numbers from 5 to 40,000, with optional presets. This is a requested ceiling, not a guaranteed corpus size. OpenAlex uses supported 100-record pages within its 10,000-record basic search window; arXiv uses pages of up to 2,000 within its 30,000-record window, spacing requests by at least three seconds. Unused source quota is reallocated where possible. Deduplication, source availability, and exhausted results can reduce the final count; successfully retrieved pages are retained when a later page fails.
 
 Large searches remain synchronous and can take several minutes. MCP calls allow longer retrieval/parsing, but deployment proxy timeouts may impose a shorter limit. The review UI renders 25 papers per page; raw BibTeX preview is bounded, while download contains the complete selected corpus. Full analysis performance at the 40,000-paper retrieval limit has not been benchmarked.
+
+## Report Generation
+
+The **Report Generation** sidebar/mobile item opens `/reports`. It preserves the existing Bibliometric Analysis Report and adds independent Research Proposal projects with approved literature, research briefs, chapter outlines, section suggestions, source inspection and reviewed DOCX/PDF exports. Run `make report-worker` in a separate terminal for extraction, generation and export jobs. See [the report architecture and setup guide](../docs/report-generation.md) for migrations, storage, role models, cost controls, MCP authorization and validation limits.

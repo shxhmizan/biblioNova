@@ -1,0 +1,8 @@
+# Research landscape image
+
+Generated with the built-in image_gen tool for the immersive landing section.
+Asset: `frontend/public/images/research-landscape.png`.
+
+## Final prompt
+
+Use case: stylized-concept. Asset type: cinematic full-width website background for BiblioNova, a literature discovery and bibliometric research application. Generate an original premium photorealistic 3D still life, landscape 16:9, approximately 2048px wide. Scene: a sculptural landscape of midnight-blue academic books, softly fanned paper pages, and translucent cobalt glass spheres connected with very fine mint filaments, suggesting a connected literature corpus. Composition: immersive camera near desk height, a large deliberately out-of-focus glass sphere and book edges in the extreme left foreground, another very soft blurred sphere at the right foreground, a few sharply focused book spines and paper edges in the middle distance, small connected spheres receding into deep navy haze. Keep a broad dark calm area around the central upper-middle for a website headline to be overlaid later. The composition should feel like a premium sports brand's cinematic shallow depth-of-field close-up, reinterpreted for scholarly research. Lighting: elegant blue studio light with restrained mint rim highlights, soft atmospheric depth, realistic paper grain and glass refraction. Palette strictly navy #071A3D, cobalt #174EA6, teal #16A6B6, mint #73D9C2, icy pale blue #E5FFF5. The scene fades naturally to near-black navy at the bottom. No people, no laptop, no floating UI, no readable writing, no typography, no logos, no watermark. This is an atmospheric marketing illustration, not an actual scientific diagram. Output only the clean background image.
