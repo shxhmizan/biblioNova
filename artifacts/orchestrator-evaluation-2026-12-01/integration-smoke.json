@@ -1,0 +1,36 @@
+[
+  {
+    "path": "analysis coordinator",
+    "model": "anthropic/claude-haiku-5.5",
+    "seconds": 2.815,
+    "passed": true,
+    "selected": [
+      "bibliometric_analyst"
+    ]
+  },
+  {
+    "path": "report coordinator",
+    "model": "anthropic/claude-haiku-5.5",
+    "seconds": 3.127,
+    "passed": true,
+    "selected": "inspect_analysis",
+    "usage": {
+      "input_tokens_estimate": 2295,
+      "input_estimator": "ascii-3-byte-nonascii-byte-bound-v1",
+      "calls": [
+        {
+          "request_id": "gen-1796118204-iJag7zykM7CnWbG1d1zK",
+          "model": "anthropic/claude-haiku-5.5",
+          "provider": "Azure",
+          "prompt_tokens": 1985,
+          "completion_tokens": 115,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.000256,
+          "attempt": 1
+        }
+      ],
+      "cost_micros": 256,
+      "estimated_cost": false
+    }
+  }
+]

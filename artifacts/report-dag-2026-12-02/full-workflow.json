@@ -1,0 +1,26 @@
+[
+  {
+    "workflow": "legacy",
+    "total_seconds": 1.6099,
+    "first_section_seconds": 1.237,
+    "coordinator_calls": 4,
+    "synthetic_paid_calls": 10,
+    "target_sections": 2,
+    "selected_abstract_sources": 1,
+    "synthetic_writer_delay_seconds": 0.15,
+    "synthetic_other_model_delay_seconds": 0.05,
+    "synthesis_calls": 0
+  },
+  {
+    "workflow": "dag",
+    "total_seconds": 2.0932,
+    "first_section_seconds": 1.492,
+    "coordinator_calls": 4,
+    "synthetic_paid_calls": 13,
+    "target_sections": 2,
+    "selected_abstract_sources": 1,
+    "synthetic_writer_delay_seconds": 0.15,
+    "synthetic_other_model_delay_seconds": 0.05,
+    "synthesis_calls": 2
+  }
+]

@@ -1,0 +1,16 @@
+[
+  {
+    "capacity": 1,
+    "section_phase_seconds": 0.3424,
+    "synthetic_delay_per_section_seconds": 0.15,
+    "section_calls": 2,
+    "coordinator_calls_before_writing": 4
+  },
+  {
+    "capacity": 2,
+    "section_phase_seconds": 0.1708,
+    "synthetic_delay_per_section_seconds": 0.15,
+    "section_calls": 2,
+    "coordinator_calls_before_writing": 4
+  }
+]

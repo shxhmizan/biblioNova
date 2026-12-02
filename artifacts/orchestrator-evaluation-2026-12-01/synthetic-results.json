@@ -1,0 +1,373 @@
+{
+  "results": [
+    {
+      "model": "anthropic/claude-haiku-5.5",
+      "case": "analysis",
+      "seconds": 3.104,
+      "http_status": 200,
+      "selected": [
+        "bibliometric_analyst"
+      ],
+      "passed": true,
+      "provider": "Azure",
+      "usage": {
+        "prompt_tokens": 759,
+        "completion_tokens": 213,
+        "total_tokens": 972,
+        "cost": 0.0001824,
+        "is_byok": false,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0,
+          "video_tokens": 0
+        },
+        "cost_details": {
+          "upstream_inference_cost": 0.0001824,
+          "upstream_inference_prompt_cost": 7.59e-05,
+          "upstream_inference_completions_cost": 0.0001065
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "image_tokens": 0,
+          "audio_tokens": 0
+        }
+      }
+    },
+    {
+      "model": "anthropic/claude-haiku-5.5",
+      "case": "report_start",
+      "seconds": 2.173,
+      "http_status": 200,
+      "selected": "inspect_analysis",
+      "passed": true,
+      "provider": "Azure",
+      "usage": {
+        "prompt_tokens": 864,
+        "completion_tokens": 136,
+        "total_tokens": 1000,
+        "cost": 0.0001544,
+        "is_byok": false,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0,
+          "video_tokens": 0
+        },
+        "cost_details": {
+          "upstream_inference_cost": 0.0001544,
+          "upstream_inference_prompt_cost": 8.64e-05,
+          "upstream_inference_completions_cost": 6.8e-05
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "image_tokens": 0,
+          "audio_tokens": 0
+        }
+      }
+    },
+    {
+      "model": "anthropic/claude-haiku-5.5",
+      "case": "report_evidence",
+      "seconds": 1.989,
+      "http_status": 200,
+      "selected": "search_evidence",
+      "passed": true,
+      "provider": "Azure",
+      "usage": {
+        "prompt_tokens": 885,
+        "completion_tokens": 157,
+        "total_tokens": 1042,
+        "cost": 0.000167,
+        "is_byok": false,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0,
+          "video_tokens": 0
+        },
+        "cost_details": {
+          "upstream_inference_cost": 0.000167,
+          "upstream_inference_prompt_cost": 8.85e-05,
+          "upstream_inference_completions_cost": 7.85e-05
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "image_tokens": 0,
+          "audio_tokens": 0
+        }
+      }
+    },
+    {
+      "model": "anthropic/claude-haiku-4.5",
+      "case": "analysis",
+      "seconds": 4.099,
+      "http_status": 200,
+      "selected": [
+        "bibliometric_analyst"
+      ],
+      "passed": true,
+      "provider": "Anthropic",
+      "usage": {
+        "prompt_tokens": 617,
+        "completion_tokens": 131,
+        "total_tokens": 748,
+        "cost": 0.001272,
+        "is_byok": false,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0,
+          "video_tokens": 0
+        },
+        "cost_details": {
+          "upstream_inference_cost": 0.001272,
+          "upstream_inference_prompt_cost": 0.000617,
+          "upstream_inference_completions_cost": 0.000655
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "image_tokens": 0,
+          "audio_tokens": 0
+        }
+      }
+    },
+    {
+      "model": "anthropic/claude-haiku-4.5",
+      "case": "report_start",
+      "seconds": 4.594,
+      "http_status": 200,
+      "selected": "inspect_analysis",
+      "passed": true,
+      "provider": "Anthropic",
+      "usage": {
+        "prompt_tokens": 703,
+        "completion_tokens": 155,
+        "total_tokens": 858,
+        "cost": 0.001478,
+        "is_byok": false,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0,
+          "video_tokens": 0
+        },
+        "cost_details": {
+          "upstream_inference_cost": 0.001478,
+          "upstream_inference_prompt_cost": 0.000703,
+          "upstream_inference_completions_cost": 0.000775
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "image_tokens": 0,
+          "audio_tokens": 0
+        }
+      }
+    },
+    {
+      "model": "anthropic/claude-haiku-4.5",
+      "case": "report_evidence",
+      "seconds": 2.73,
+      "http_status": 200,
+      "selected": "clarify",
+      "passed": false,
+      "provider": "Anthropic",
+      "usage": {
+        "prompt_tokens": 716,
+        "completion_tokens": 170,
+        "total_tokens": 886,
+        "cost": 0.001566,
+        "is_byok": false,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0,
+          "video_tokens": 0
+        },
+        "cost_details": {
+          "upstream_inference_cost": 0.001566,
+          "upstream_inference_prompt_cost": 0.000716,
+          "upstream_inference_completions_cost": 0.00085
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "image_tokens": 0,
+          "audio_tokens": 0
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "case": "analysis",
+      "seconds": 2.125,
+      "http_status": 200,
+      "selected": [
+        "bibliometric_analyst"
+      ],
+      "passed": true,
+      "provider": "Azure",
+      "usage": {
+        "prompt_tokens": 256,
+        "completion_tokens": 85,
+        "total_tokens": 341,
+        "cost": 0.0002384,
+        "is_byok": false,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0,
+          "video_tokens": 0
+        },
+        "cost_details": {
+          "upstream_inference_cost": 0.0002384,
+          "upstream_inference_prompt_cost": 0.0001024,
+          "upstream_inference_completions_cost": 0.000136
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "image_tokens": 0,
+          "audio_tokens": 0
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "case": "report_start",
+      "seconds": 2.044,
+      "http_status": 200,
+      "selected": "inspect_analysis",
+      "passed": true,
+      "provider": "Azure",
+      "usage": {
+        "prompt_tokens": 310,
+        "completion_tokens": 84,
+        "total_tokens": 394,
+        "cost": 0.0002584,
+        "is_byok": false,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0,
+          "video_tokens": 0
+        },
+        "cost_details": {
+          "upstream_inference_cost": 0.0002584,
+          "upstream_inference_prompt_cost": 0.000124,
+          "upstream_inference_completions_cost": 0.0001344
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "image_tokens": 0,
+          "audio_tokens": 0
+        }
+      }
+    },
+    {
+      "model": "openai/gpt-4.1-mini",
+      "case": "report_evidence",
+      "seconds": 8.173,
+      "http_status": 200,
+      "error": "ValidationError"
+    },
+    {
+      "model": "qwen/qwen3-235b-a22b-2507",
+      "case": "analysis",
+      "seconds": 6.448,
+      "http_status": 200,
+      "selected": [
+        "bibliometric_analyst"
+      ],
+      "passed": true,
+      "provider": "DeepInfra",
+      "usage": {
+        "prompt_tokens": 87,
+        "completion_tokens": 125,
+        "total_tokens": 212,
+        "cost": 7.658e-05,
+        "is_byok": false,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0,
+          "video_tokens": 0
+        },
+        "cost_details": {
+          "upstream_inference_cost": 7.658e-05,
+          "upstream_inference_prompt_cost": 7.83e-06,
+          "upstream_inference_completions_cost": 6.875e-05
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "image_tokens": 0,
+          "audio_tokens": 0
+        }
+      }
+    },
+    {
+      "model": "qwen/qwen3-235b-a22b-2507",
+      "case": "report_start",
+      "seconds": 5.238,
+      "http_status": 200,
+      "selected": "inspect_analysis",
+      "passed": true,
+      "provider": "DeepInfra",
+      "usage": {
+        "prompt_tokens": 98,
+        "completion_tokens": 109,
+        "total_tokens": 207,
+        "cost": 6.877e-05,
+        "is_byok": false,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0,
+          "video_tokens": 0
+        },
+        "cost_details": {
+          "upstream_inference_cost": 6.877e-05,
+          "upstream_inference_prompt_cost": 8.82e-06,
+          "upstream_inference_completions_cost": 5.995e-05
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "image_tokens": 0,
+          "audio_tokens": 0
+        }
+      }
+    },
+    {
+      "model": "qwen/qwen3-235b-a22b-2507",
+      "case": "report_evidence",
+      "seconds": 21.624,
+      "http_status": 200,
+      "selected": "search_evidence",
+      "passed": true,
+      "provider": "DeepInfra",
+      "usage": {
+        "prompt_tokens": 114,
+        "completion_tokens": 192,
+        "total_tokens": 306,
+        "cost": 0.00011586,
+        "is_byok": false,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0,
+          "video_tokens": 0
+        },
+        "cost_details": {
+          "upstream_inference_cost": 0.00011586,
+          "upstream_inference_prompt_cost": 1.026e-05,
+          "upstream_inference_completions_cost": 0.0001056
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0,
+          "image_tokens": 0,
+          "audio_tokens": 0
+        }
+      }
+    }
+  ],
+  "reservation_limit_usd": 0.12,
+  "reserved_usd": 0.031007
+}
