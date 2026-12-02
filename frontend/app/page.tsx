@@ -1,28 +1,81 @@
 import Link from "next/link";
+import Image from "next/image";
+import { ArrowDown, ArrowUpRight, Check, FileText, ShieldCheck } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
-import { ArrowRight, CheckCircle2, GitBranch, PenLine, Search, ShieldCheck, Sparkles } from "lucide-react";
-import { LinkButton } from "@/components/link-button";
-import { BiblioNovaLogoAnimation } from "@/components/biblionova-logo-animation";
+import { ResearchCarousel } from "@/components/landing/research-carousel";
+import { ResearchArtwork } from "@/components/landing/research-artwork";
+import { InteractiveBackground } from "@/components/landing/interactive-background";
+import { ScrollEffects } from "@/components/landing/scroll-effects";
+import { HeroMotion } from "@/components/landing/hero-motion";
+import { SubscriptionPlans } from "@/components/landing/subscription-plans";
+import { LandingHeader } from "@/components/landing/landing-header";
+import styles from "./landing.module.css";
 
-const STEPS = [
-  [Search, "Find or bring a corpus", "Search OpenAlex and arXiv, or upload the BibTeX collection you already trust."],
-  [GitBranch, "Analyse what matters", "The Coordinator activates only the bibliometric, mapping, and text-mining specialists your question needs."],
-  [PenLine, "Review before export", "Edit a revision-safe report draft, choose its sections, then export the exact saved PDF."],
+const CAPABILITIES = ["Literature discovery", "Science mapping", "Research intelligence", "Report generation", "Connected thinking"];
+const FOOTER_LINKS = [
+  { title: "Workspace", links: [["Start research", "/analyze"], ["Saved sessions", "/sessions"], ["Research reports", "/reports"]] },
+  { title: "Discover", links: [["Literature", "/discover"], ["Trending papers", "/trending"], ["The bigger picture", "#perspective"]] },
+  { title: "Workflow", links: [["How it works", "#workflow"], ["Report generation", "#reporting"], ["Evidence first", "#principles"]] },
+  { title: "BiblioNova", links: [["About the project", "/about"], ["Subscription plans", "#plans"], ["Back to top ↑", "#hero-title"]] },
 ];
-const PRINCIPLES = ["Analysis data remains unchanged while narrative reports are edited.", "Candidate gaps are labelled as corpus-supported, not exhaustive field claims.", "Writing suggestions are optional; manual editing and PDF export work without an LLM key."];
 
 export default function LandingPage() {
-  return <div className="app-canvas min-h-svh overflow-hidden">
-    <header className="mx-auto flex max-w-[1440px] items-center justify-between px-5 py-5 sm:px-8 lg:px-12">
-      <Link href="/" aria-label="BiblioNova home" className="inline-flex items-center justify-center rounded-md p-1 focus-visible:outline-2 focus-visible:outline-ring"><BrandLogo compact className="[&>svg]:h-7 [&>svg]:w-8" /></Link>
-    </header>
-    <main>
-      <section className="mx-auto grid max-w-[1440px] gap-12 px-5 pb-20 pt-12 sm:px-8 lg:grid-cols-[1fr_.9fr] lg:items-center lg:px-12 lg:py-24">
-        <div className="max-w-3xl"><span className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-card/70 px-3 py-1.5 text-[11px] font-semibold tracking-[.13em] text-primary uppercase"><Sparkles className="size-3.5" /> Adaptive bibliometrics</span><h1 className="mt-7 text-5xl font-semibold leading-[.98] tracking-[-.055em] text-balance sm:text-6xl lg:text-7xl">Move from a research question to a report you can stand behind.</h1><p className="mt-7 max-w-2xl text-lg leading-8 text-muted-foreground">BiblioNova turns a curated literature corpus into transparent analysis, mapped themes, candidate gaps, and an editable research report—without making the workflow a black box.</p><div className="mt-9 flex flex-wrap gap-3"><LinkButton href="/analyze" size="lg" className="h-12 rounded-xl px-5">Start a research workspace <ArrowRight className="size-4" /></LinkButton><a className="inline-flex h-12 items-center px-3 text-sm font-medium text-muted-foreground hover:text-foreground" href="#workflow">See the workflow →</a></div><div className="mt-10 flex flex-wrap gap-5 text-sm text-muted-foreground"><span className="flex items-center gap-2"><CheckCircle2 className="size-4 text-primary" /> BibTeX and selected search records</span><span className="flex items-center gap-2"><CheckCircle2 className="size-4 text-primary" /> Revision-safe reporting</span></div></div>
-        <div className="mx-auto w-full max-w-xl"><BiblioNovaLogoAnimation /></div>
+  return (
+    <div className={styles.landing} data-landing>
+      <ScrollEffects />
+      <LandingHeader />
+      <section className={styles.hero} aria-labelledby="hero-title" data-hero data-nav-tone="dark">
+        <HeroMotion />
+        <InteractiveBackground />
+        <main className={styles.heroContent}>
+          <h1 id="hero-title" className={styles.heroTitle}><span>Discover.</span><em>Connect.</em><span>Advance.</span></h1>
+          <div className={styles.heroVisual} data-hero-visual>
+            <ResearchArtwork variant="hero" />
+          </div>
+          <div className={styles.heroBottom} data-hero-detail>
+            <p className={styles.heroDescription}>Explore literature. Find connections. Build your research report.</p>
+            <Link href="/analyze" className={styles.primaryCta} data-magnetic-cta><span className={styles.primaryCtaContent} data-magnetic-content>Start your research <ArrowUpRight size={24} /></span></Link>
+          </div>
+          <a href="#workflow" className={styles.scrollCue} aria-label="Explore the workflow"><ArrowDown size={18} /></a>
+        </main>
       </section>
-      <section id="workflow" className="border-y border-border/70 bg-card/35 px-5 py-20 sm:px-8 lg:px-12"><div className="mx-auto max-w-[1344px]"><p className="text-xs font-semibold tracking-[.16em] text-primary uppercase">A considered workflow</p><div className="mb-10 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><h2 className="mt-3 text-3xl font-semibold tracking-[-.04em]">Evidence first. Narrative second.</h2><p className="max-w-md text-sm leading-6 text-muted-foreground">The workspace makes clear what the corpus shows, which methods ran, and what you decide to write.</p></div><div className="grid gap-4 md:grid-cols-3">{STEPS.map(([Icon, title, text], i) => <article key={title as string} className="surface-raised relative rounded-2xl p-6"><span className="absolute right-6 top-6 font-mono text-xs text-muted-foreground">0{i + 1}</span><span className="mb-8 flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon className="size-5" /></span><h3 className="text-lg font-semibold">{title as string}</h3><p className="mt-3 text-sm leading-6 text-muted-foreground">{text as string}</p></article>)}</div></div></section>
-      <section id="trust" className="mx-auto grid max-w-[1344px] gap-10 px-5 py-20 sm:px-8 lg:grid-cols-[.8fr_1.2fr] lg:px-12"><div><p className="text-xs font-semibold tracking-[.16em] text-primary uppercase">Grounded by design</p><h2 className="mt-3 text-3xl font-semibold tracking-[-.04em]">Useful research software should show its working.</h2></div><div className="grid gap-3">{PRINCIPLES.map(p => <div key={p} className="flex gap-4 rounded-xl border border-border/70 bg-card/60 p-4"><span className="mt-.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><ShieldCheck className="size-4" /></span><p className="text-sm leading-6 text-muted-foreground">{p}</p></div>)}</div></section>
-    </main><footer className="border-t border-border/70 px-5 py-7 text-center text-xs text-muted-foreground"><span className="mb-3 flex justify-center"><BrandLogo /></span>A research workspace for transparent bibliometric inquiry</footer>
-  </div>;
+      <div className={styles.capabilityStrip} aria-label="Research capabilities"><div className={styles.capabilityTrack}>{[0, 1].map(copy => <div key={copy} className={styles.capabilityGroup} aria-hidden={copy === 1 ? true : undefined}>{CAPABILITIES.map(label => <span key={label}>{label}<i aria-hidden="true">✳</i></span>)}</div>)}</div></div>
+      <section id="perspective" className={styles.immersiveSection} data-scroll-scene data-nav-tone="dark" aria-labelledby="perspective-title">
+        <div className={styles.immersiveImage} aria-hidden="true"><Image src="/images/research-landscape.png" alt="" fill sizes="100vw" quality={85} /></div>
+        <div className={styles.immersiveShade} aria-hidden="true" />
+        <div className={styles.immersiveTop}><span className={styles.sectionIndex}>[ KNOWLEDGE, IN PERSPECTIVE ]</span><span className={styles.sectionIndex}>BIBLIONOVA / EXPLORE FURTHER</span></div>
+        <div className={styles.immersiveCopy}><span className={styles.immersiveMark} aria-hidden="true">✳</span><h2 id="perspective-title" data-scroll-fill>A world of literature.<br /><em>A clearer perspective.</em></h2><p>Behind every paper is a possibility.<br />Connect the knowledge. Discover what comes next.</p><a href="#workflow">Explore the possibilities <ArrowDown size={18} /></a></div>
+        <div className={styles.immersiveBottom}><span>CURIOUS MINDS. CONNECTED IDEAS.</span><span>Discover <i>↗</i> Connect <i>↗</i> Advance</span></div>
+      </section>
+      <section id="workflow" className={styles.workflow} data-nav-tone="light" aria-labelledby="workflow-title">
+        <div className={styles.sectionTop}><span className={styles.sectionIndex}>[ FROM QUESTION TO CLARITY ]</span><span className={styles.sectionIndex}>ONE CONNECTED WORKSPACE</span></div>
+        <h2 id="workflow-title" className={styles.sectionTitle} data-scroll-fill>Big questions.<br /><em>Clearer possibilities.</em></h2>
+        <p className={styles.sectionDescription}>Follow the thread from your first paper to the bigger picture.<br />Every stage connected. Every insight yours to explore.</p>
+        <ResearchCarousel />
+        <div className={styles.sourceLine}><span>BRING YOUR LITERATURE. FIND YOUR PERSPECTIVE.</span><div><span>BibTeX</span><span>OpenAlex</span><span>arXiv</span></div></div>
+      </section>
+      <section id="reporting" className={styles.reportSection} data-nav-tone="dark" aria-labelledby="report-title">
+        <div className={styles.reportCopy}><span className={styles.sectionIndex}>[ MAKE SOMETHING OF YOUR FINDINGS ]</span><h2 id="report-title" data-scroll-fill>Your research.<br /><em>Your narrative.</em></h2><p>From connected ideas to a considered report. Review the evidence, refine the narrative, and export a draft that reflects your thinking.</p><div className={styles.reportChecks}><span><Check size={15} /> Editable report drafts</span><span><Check size={15} /> Saved revisions</span><span><Check size={15} /> PDF export</span></div></div>
+        <div className={styles.reportPreview} data-report-preview>
+          <div className={styles.previewToolbar}><span><FileText size={14} /> Research report</span><span><span className={styles.statusDot} /> Draft saved</span></div>
+          <div className={styles.paper}><div className={styles.paperMeta}>BIBLIONOVA / ILLUSTRATIVE PREVIEW <span>01 — 04</span></div><h3>A clearer view of<br /><em>what comes next.</em></h3><div className={styles.paperRule} /><span className={styles.paperLabel}>01 / RESEARCH LANDSCAPE</span><div className={styles.paperLines}><i /><i /><i /></div><div className={styles.paperChart}><ResearchArtwork variant="themes" /><div><span>Connected themes</span><p>Trace each insight back to the literature that shaped it.</p></div></div><span className={styles.paperLabel}>02 / EMERGING DIRECTIONS</span><div className={styles.paperLines}><i /><i /></div></div>
+          <div className={styles.evidenceBadge}><ShieldCheck size={20} /><span>Built on evidence.<small>Shaped by you.</small></span></div>
+        </div>
+      </section>
+      <section id="principles" className={styles.principles} data-nav-tone="light" aria-labelledby="principles-title"><div><span className={styles.sectionIndex}>[ CONFIDENCE, BY DESIGN ]</span><h2 id="principles-title" data-scroll-fill>See the thinking.<br /><em>Trust your next step.</em></h2></div><div className={styles.principleList}>{[
+        ["01", "Evidence stays in view", "Explore the papers and methods behind your analysis. Your source data stays intact while you refine your report."],
+        ["02", "Possibilities, with perspective", "Candidate gaps reflect your selected corpus. You decide which directions deserve a closer look."],
+        ["03", "You stay the author", "Edit every section, review your saved draft, and export when you’re ready. Writing suggestions are always optional."],
+      ].map(([number, title, description]) => <article key={number}><span>{number}</span><div><h3>{title}</h3><p>{description}</p></div><ArrowUpRight size={20} aria-hidden="true" /></article>)}</div></section>
+      <SubscriptionPlans />
+      <footer className={styles.footer} data-nav-tone="light">
+        <div className={styles.footerGrid}>
+          <div className={styles.footerIdentity}><Link href="/" aria-label="BiblioNova home" className={styles.brand}><BrandLogo compact /><span>BiblioNova</span></Link><p>A clearer perspective<br />on research.</p></div>
+          {FOOTER_LINKS.map(group => <nav key={group.title} className={styles.footerColumn} aria-label={`${group.title} footer links`}><h3>{group.title}</h3><ul>{group.links.map(([label, href]) => <li key={label}><Link href={href}>{label}</Link></li>)}</ul></nav>)}
+        </div>
+        <div className={styles.footerMeta}><span>© {new Date().getFullYear()} BiblioNova</span><span>Built for curious minds.</span></div>
+        <p className={styles.footerWordmark} aria-hidden="true"><span>Research</span><em>for</em><span>the curious.</span></p>
+      </footer>
+    </div>
+  );
 }
