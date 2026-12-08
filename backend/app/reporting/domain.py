@@ -183,7 +183,8 @@ def create_project(db, actor, body):
             "sections": {},
             "recommendations": [],
             "findings": [],
-            "template_version": "uitm-style-v1",
+            "template_version": "refined-thesis-v1",
+            "citation_style": "apa-7",
         },
     )
     db.add(project)
@@ -357,7 +358,10 @@ def validate_content(content, evidence, brief=None, analysis_numbers=None):
                 "analysis_claim",
                 "Check this claim against the stored analysis; a paper citation is insufficient.",
             )
-        numbers = re.findall(r"\b\d+(?:\.\d+)?%?", paragraph.text)
+        numeric_text = paragraph.text
+        for ref in paragraph.citations:
+            numeric_text = numeric_text.replace(ref.paper_id, "").replace(ref.passage_id, "")
+        numbers = re.findall(r"\b\d+(?:\.\d+)?%?", numeric_text)
         allowed = " ".join(support)
         if paragraph.kind in ("user_decision", "proposed_work"):
             allowed += " " + json.dumps(brief or {})

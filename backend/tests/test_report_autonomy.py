@@ -26,6 +26,8 @@ from app.reporting.models import ReportJob, ReportProject, ReportRun
 from app.reporting.schemas import Brief
 from tests.test_report_generation import get, project, rev
 
+pytestmark = pytest.mark.usefixtures("researcher_access")
+
 INFO = {
     "model": "test",
     "input_rate": 1e-7,
@@ -37,6 +39,7 @@ INFO = {
 
 @pytest.fixture
 def agent(monkeypatch):
+    monkeypatch.setattr(autonomy, "FAST_PIPELINE", False)
     monkeypatch.setattr(autonomy, "NEW_WORKFLOW", "legacy.v1")
     monkeypatch.setattr(provider, "model_info", AsyncMock(return_value=INFO))
     calls = []
@@ -263,7 +266,7 @@ def test_one_instruction_real_mcp_complete_draft_and_export(client, db_session_f
     }
     # Once a plan exists, outline/diagram/writing/review/export need no paid decisions.
     decisions = [ctx for name, ctx in agent if name == "Action"]
-    assert len(decisions) == 4  # search, selection, retrieval, research planning
+    assert len(decisions) == 3  # search, selection, planning; passage retrieval is routine
     assert all(not ctx["progress"]["planned"] for ctx in decisions)
     assert sum(name == "SectionContent" for name, _ in agent) == 2
     assert sum(name == "ReviewDecision" for name, _ in agent) == 2
@@ -313,9 +316,7 @@ def test_questions_persist_choose_is_not_human_approval_and_duplicates_safe(
     assert get(client, pid)["state"]["approvals"] == {}
 
 
-def test_routine_writing_reserves_its_own_budget_before_provider(
-    client, db_session_factory, agent
-):
+def test_routine_writing_reserves_its_own_budget_before_provider(client, db_session_factory, agent):
     p = project(client, db_session_factory)
     started = start(client, p)
     for _ in range(12):
@@ -848,6 +849,94 @@ def test_next_call_budget_reservation_pauses_before_spending(client, db_session_
         jobs.reserve_provider_call(db_session_factory, *claim, 10, {})
 
 
+def test_unlimited_spending_reserves_and_records_cost_above_report_budget(
+    client, db_session_factory, agent, monkeypatch
+):
+    monkeypatch.setattr(jobs.settings, "report_spending_limit_enabled", False)
+    p = project(client, db_session_factory)
+    with db_session_factory() as db:
+        db.get(ReportProject, p["id"]).budget_micros = 1
+        db.commit()
+    run = start(client, p)
+    assert run["status"] == "running"
+    assert get(client, p["id"])["budget"]["limit_usd"] is None
+    claim = jobs.claim(db_session_factory)
+    jobs.reserve_provider_call(db_session_factory, *claim, 1000000, {})
+    with db_session_factory() as db:
+        assert db.get(ReportProject, p["id"]).reserved_micros == 1000000
+    jobs.complete(
+        *claim,
+        error=provider.ProviderFailure("Test provider failure"),
+        usage={"cost_micros": 25},
+        factory=db_session_factory,
+    )
+    with db_session_factory() as db:
+        report = db.get(ReportProject, p["id"])
+        assert report.spent_micros == 25
+        assert report.reserved_micros == 0
+
+
+def test_rephrased_metadata_searches_switch_to_passage_search():
+    from types import SimpleNamespace
+
+    context = {
+        "read_only": False,
+        "retrieved": [],
+        "action_history": [
+            {"action": "search_corpus", "query": "AI ethics classroom"},
+            {"action": "search_corpus", "query": "classroom AI ethics implementation"},
+        ],
+    }
+    state = {"brief": {"direction": "AI ethics"}, "approved_evidence": {"papers": [{"id": "p1"}]}}
+    run = SimpleNamespace(context=context)
+    action = autonomy.routine_action(run, state)
+    assert action["action"] == "search_evidence"
+    assert action["query"] == "AI ethics"
+    context["action_history"] = [{"action": "select_papers"}]
+    assert autonomy.routine_action(run, state)["action"] == "search_evidence"
+    context["action_history"] = [{"action": "search_corpus"}, action]
+    assert autonomy.routine_action(run, state)["action"] == "clarify"
+    # No intervention on the first search.
+    context["action_history"] = [{"action": "search_corpus"}]
+    context["planned"] = False
+    context["existing"] = False
+    assert autonomy.routine_action(run, state) is None
+
+
+def test_repeated_corpus_search_requires_source_selection(client, db_session_factory, agent):
+    p = project(client, db_session_factory)
+    run = start(client, p)
+    with db_session_factory() as db:
+        row = db.get(ReportRun, run["id"])
+        row.context = deepcopy(row.context) | {
+            "candidates": ["retrieved-paper"],
+            "action_history": [
+                {"action": "search_corpus", "query": "AI education"},
+                {"action": "search_corpus", "query": "risks of AI education"},
+            ],
+        }
+        actions = autonomy.allowed(row, db.get(ReportProject, p["id"]).state)
+        assert "select_papers" in actions
+        assert "search_corpus" not in actions
+
+
+def test_evidence_tools_continue_after_twenty_calls(client, db_session_factory, agent):
+    p = project(client, db_session_factory)
+    run = start(client, p)
+    claim = jobs.claim(db_session_factory)
+    with db_session_factory() as db:
+        row = db.get(ReportRun, run["id"])
+        row.context = deepcopy(row.context) | {"tool_calls": 20}
+        db.commit()
+    asyncio.run(jobs.run_claim(claim, db_session_factory))
+    with db_session_factory() as db:
+        job = db.get(ReportJob, claim[0])
+        assert job.status == "completed"
+        assert "action_error" not in job.result
+        assert "observation" in job.result
+        assert db.get(ReportRun, run["id"]).context["tool_calls"] == 21
+
+
 def test_reselecting_accessible_previous_source_does_not_require_latest_search(
     client, db_session_factory, agent
 ):
@@ -896,6 +985,12 @@ def test_quotation_formatting_resolves_to_exact_source_without_fuzzy_matching():
     assert autonomy.canonical_source_quote(source, "the method uses abc1 with 10 samples") is None
     assert autonomy.canonical_source_quote(source, "The method uses ABC1 with 100 samples") is None
     assert autonomy.canonical_source_quote(source, "A study of ABC1 was successful") is None
+    assert autonomy.canonical_source_quote(source, "The method uses ABC1 with 10 samples...") == (
+        "The method uses ABC1 with 10 samples"
+    )
+    assert (
+        autonomy.canonical_source_quote(source, "The method uses ABC1 with 100 samples...") is None
+    )
 
 
 def test_review_visits_outstanding_sections_even_when_model_repeats_first_id(

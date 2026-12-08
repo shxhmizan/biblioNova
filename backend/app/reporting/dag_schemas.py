@@ -4,8 +4,8 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from app.reporting.autonomy_schemas import OutlinePlan, ResearchPlan
-from app.reporting.schemas import Citation, OutlineItem, Strict
+from app.reporting.autonomy_schemas import OutlinePlan, ResearchPlan, ReviewDecision
+from app.reporting.schemas import CHAPTERS, Citation, OutlineItem, Paragraph, Strict
 
 VERSION = "report-dag.v1"
 
@@ -37,18 +37,18 @@ class GraphResearchPlan(ResearchPlan):
 
 
 class GraphOutlinePlan(OutlinePlan):
-    sections: list[PlannedSection] = Field(min_length=2, max_length=24)
+    sections: list[PlannedSection] = Field(min_length=1, max_length=24)
 
     @model_validator(mode="after")
     def unique(self):
         if any(not s.purpose.strip() or not s.evidence_requirements for s in self.sections):
             raise ValueError("Each planned section needs a purpose and evidence requirements")
         ids = {s.id for s in self.sections}
-        if len(ids) != len(self.sections) or {s.chapter for s in self.sections} != {"1", "2"}:
-            raise ValueError("Unique sections in Chapters 1 and 2 are required")
-        if self.chapter_titles != ["Introduction", "Literature Review"] or any(
-            not s.id.startswith(s.chapter + ".") for s in self.sections
-        ):
+        if len(ids) != len(self.sections):
+            raise ValueError("Section IDs must be unique")
+        if self.chapter_titles != [
+            CHAPTERS[c][0] for c in sorted({s.chapter for s in self.sections})
+        ] or any(not s.id.startswith(s.chapter + ".") for s in self.sections):
             raise ValueError("Invalid chapter titles or numbering")
         visited = set()
         nodes = {s.id: s for s in self.sections}
@@ -65,6 +65,85 @@ class GraphOutlinePlan(OutlinePlan):
         for key in nodes:
             visit(key, set())
         return self
+
+
+class Methodology(Strict):
+    recommended_method: str = Field(min_length=1, max_length=300)
+    rationale: str = Field(min_length=1, max_length=1500)
+    alternatives: list[str] = Field(min_length=1, max_length=3)
+    steps: list[str] = Field(min_length=2, max_length=8)
+    data_collection: str = Field(min_length=1, max_length=1000)
+    analysis: str = Field(min_length=1, max_length=1000)
+    evaluation: str = Field(min_length=1, max_length=1000)
+    limitations: list[str] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def bounded_labels(self):
+        if any(not s.strip() or len(s) > 180 for s in self.steps):
+            raise ValueError("Methodology steps must be short, nonempty infographic labels")
+        if any(len(s) > 1000 for s in self.alternatives + self.limitations):
+            raise ValueError("Methodology alternatives and limitations exceed their bounds")
+        return self
+
+
+class IntroductionSection(PlannedSection):
+    chapter: Literal["1"] = "1"
+    id: str = Field(pattern=r"^1\.[1-9][0-9]?$")
+
+
+class LiteratureReviewSection(PlannedSection):
+    chapter: Literal["2"] = "2"
+    id: str = Field(pattern=r"^2\.[1-9][0-9]?$")
+
+
+class MethodologySection(PlannedSection):
+    chapter: Literal["3"] = "3"
+    id: str = Field(pattern=r"^3\.[1-9][0-9]?$")
+
+
+class DraftOutline(Strict):
+    introduction: list[IntroductionSection] = Field(default_factory=list, max_length=12)
+    literature_review: list[LiteratureReviewSection] = Field(default_factory=list, max_length=12)
+    methodology: list[MethodologySection] = Field(default_factory=list, max_length=12)
+    rationale: str = Field(max_length=1000)
+
+    def as_outline(self):
+        sections = self.introduction + self.literature_review + self.methodology
+        return GraphOutlinePlan(
+            sections=[s.model_dump() for s in sections],
+            chapter_titles=[CHAPTERS[c][0] for c in sorted({s.chapter for s in sections})],
+            rationale=self.rationale,
+        )
+
+    @model_validator(mode="after")
+    def valid_outline(self):
+        self.as_outline()
+        return self
+
+
+class DraftPlan(Strict):
+    research: GraphResearchPlan
+    outline: DraftOutline
+    methodology: Methodology
+
+
+class ParagraphFinding(Strict):
+    section_id: str = Field(pattern=r"^[123]\.[1-9][0-9]?$")
+    paragraph_index: int = Field(ge=0, le=29)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class DraftReview(ReviewDecision):
+    paragraph_findings: list[ParagraphFinding] = Field(default_factory=list, max_length=24)
+
+
+class ParagraphEdit(Strict):
+    paragraph_index: int = Field(ge=0, le=29)
+    paragraph: Paragraph
+
+
+class ParagraphEdits(Strict):
+    edits: list[ParagraphEdit] = Field(min_length=1, max_length=30)
 
 
 class Support(Citation):
@@ -124,7 +203,7 @@ class Task(Strict):
         "existing_section",
         "figure",
     ]
-    section_id: str = Field("", pattern=r"^(?:[12]\.[1-9][0-9]?)?$")
+    section_id: str = Field("", pattern=r"^(?:[123]\.[1-9][0-9]?)?$")
     source_ids: list[str] = Field(default_factory=list, max_length=12)
     depends_on: list[str] = Field(default_factory=list, max_length=200)
     optional_inputs: list[str] = Field(default_factory=list, max_length=12)

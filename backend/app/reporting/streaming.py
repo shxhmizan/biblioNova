@@ -7,6 +7,8 @@ import httpx
 
 FIELDS = {
     "SectionContent": {"text"},
+    "ParagraphEdits": {"text"},
+    "DraftPlan": {"working_title", "problem", "objectives", "recommended_method", "rationale"},
     "ResearchPlan": {"working_title", "problem", "objectives", "scope", "approach"},
     "OutlinePlan": {"title"},
 }

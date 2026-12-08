@@ -17,6 +17,9 @@ import numpy as np
 
 from agents.schemas import Gap, GapAnalysis, Recommendation, RecommendationSet, RoutingDecision
 from app.services import analysis_runner
+import pytest
+
+pytestmark = pytest.mark.usefixtures("researcher_access")
 
 SAMPLE_BIB = Path(__file__).resolve().parents[2] / "data" / "samples" / "sample.bib"
 

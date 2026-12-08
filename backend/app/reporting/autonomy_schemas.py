@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from app.reporting.schemas import Brief, OutlineItem, Strict
+from app.reporting.schemas import CHAPTERS, Brief, OutlineItem, Strict
 
 
 class StartRun(Strict):
@@ -14,7 +14,8 @@ class StartRun(Strict):
     request_key: str = Field(min_length=8, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
     consent: bool = False
     external_search: bool = False
-    focus_section: str | None = Field(None, pattern=r"^[1-2]\.[1-9][0-9]?$", max_length=5)
+    chapters: list[Literal["1", "2", "3"]] | None = Field(None, min_length=1, max_length=3)
+    focus_section: str | None = Field(None, pattern=r"^[1-3]\.[1-9][0-9]?$", max_length=5)
 
 
 class AnswerQuestion(Strict):
@@ -50,7 +51,7 @@ class Action(Strict):
     query: str = Field("", max_length=300)
     paper_ids: list[str] = Field(default_factory=list, max_length=12)
     passage_id: str = Field("", max_length=80)
-    section_id: str = Field("", pattern=r"^(?:[1-2]\.[1-9][0-9]?)?$", max_length=5)
+    section_id: str = Field("", pattern=r"^(?:[1-3]\.[1-9][0-9]?)?$", max_length=5)
     question: str = Field("", max_length=1000)
     optional: bool = False
     suggestions: list[str] = Field(default_factory=list, max_length=3)
@@ -84,22 +85,19 @@ class ResearchPlan(Strict):
 
 
 class OutlinePlan(Strict):
-    sections: list[OutlineItem] = Field(min_length=2, max_length=24)
-    chapter_titles: list[str] = Field(min_length=2, max_length=2)
+    sections: list[OutlineItem] = Field(min_length=1, max_length=24)
+    chapter_titles: list[str] = Field(min_length=1, max_length=3)
     rationale: str = Field(max_length=1000)
 
     @model_validator(mode="after")
     def unique(self):
         if len({s.id for s in self.sections}) != len(self.sections):
             raise ValueError("Section IDs must be unique")
-        if {s.chapter for s in self.sections} != {"1", "2"}:
-            raise ValueError(
-                "New reports support Chapter 1 Introduction and Chapter 2 Literature Review only"
-            )
+        chapters = sorted({s.chapter for s in self.sections})
         if any(not s.id.startswith(s.chapter + ".") for s in self.sections):
             raise ValueError("Section numbering must match its chapter")
-        if self.chapter_titles != ["Introduction", "Literature Review"]:
-            raise ValueError("Chapter titles must be Introduction and Literature Review")
+        if self.chapter_titles != [CHAPTERS[c][0] for c in chapters]:
+            raise ValueError("Chapter titles must match the generated chapters")
         validate_dependencies([s.model_dump() for s in self.sections])
         return self
 
@@ -142,7 +140,7 @@ class Diagram(Strict):
     kind: Literal["proposed_methodology", "proposed_architecture"]
     nodes: list[str] = Field(min_length=2, max_length=8)
     caption: str = Field(max_length=700)
-    section_id: str = Field(pattern=r"^[1-2]\.[1-9][0-9]?$", max_length=5)
+    section_id: str = Field(pattern=r"^[1-3]\.[1-9][0-9]?$", max_length=5)
 
 
 class ReviewDecision(Strict):

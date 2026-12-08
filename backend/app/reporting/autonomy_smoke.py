@@ -33,6 +33,7 @@ async def main():
     args = parser.parse_args()
     if not args.allow_paid or not 0 < args.max_cost_usd <= 0.02:
         parser.error("Explicit --allow-paid and a report budget in (0, 0.02] are required")
+    settings.report_spending_limit_enabled = True
     url = make_url(os.environ.get("REPORT_TEST_DATABASE_URL", "sqlite://"))
     if url.host not in ("localhost", "127.0.0.1") or url.database != "report_validation":
         parser.error(

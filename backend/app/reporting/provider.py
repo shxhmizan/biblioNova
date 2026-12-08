@@ -102,6 +102,53 @@ def response_schema(schema, context):
         if not actions["enum"]:
             raise ProviderFailure("No report actions are permitted at this checkpoint.")
     properties = result.get("properties", {})
+    if schema.__name__ in ("OutlinePlan", "GraphOutlinePlan", "DraftPlan"):
+        combined = schema.__name__ == "DraftPlan"
+        if combined:
+            properties = result["$defs"]["DraftOutline"]["properties"]
+        else:
+            properties["chapter_titles"]["items"]["enum"] = [
+                "Introduction",
+                "Literature Review",
+                "Methodology",
+            ]
+        selected = [p["id"] for p in context.get("available_sources", [])]
+        for name in (
+            "PlannedSection",
+            "IntroductionSection",
+            "LiteratureReviewSection",
+            "MethodologySection",
+        ):
+            planned = result.get("$defs", {}).get(name, {}).get("properties", {})
+            if selected and planned:
+                for field in ("source_ids", "essential_source_ids"):
+                    planned[field]["items"]["enum"] = selected
+        if combined:
+            selected_chapters = context.get("selected_chapters", ["1", "2"])
+            for chapter, field in (
+                ("1", "introduction"),
+                ("2", "literature_review"),
+                ("3", "methodology"),
+            ):
+                properties[field]["minItems"] = 1 if chapter in selected_chapters else 0
+                if chapter not in selected_chapters:
+                    properties[field]["maxItems"] = 0
+        if re.search(
+            r"\bone\s+(?:\w+\s+){0,3}section\s+per\s+chapter\b",
+            context.get("authenticated_request", ""),
+            re.I,
+        ):
+            if combined:
+                for chapter, field in (
+                    ("1", "introduction"),
+                    ("2", "literature_review"),
+                    ("3", "methodology"),
+                ):
+                    properties[field]["maxItems"] = (
+                        1 if chapter in context.get("selected_chapters", ["1", "2"]) else 0
+                    )
+            else:
+                properties["sections"]["maxItems"] = 2
     if actions.get("enum"):
         if context.get("permitted_paper_ids"):
             properties["paper_ids"]["items"]["enum"] = context["permitted_paper_ids"]
@@ -138,10 +185,8 @@ class ProviderFailure(Exception):
 async def generate(info, schema, context, request_id, *, prompt=None, on_progress=None):
     if info.get("checked_at") and time.time() - info["checked_at"] > 3600:
         raise ProviderFailure(
-
-                "Model capability/price checks expired. Resume or retry to refresh them before "
-                "another paid request."
-
+            "Model capability/price checks expired. Resume or retry to refresh them before "
+            "another paid request."
         )
     system = (prompt or PROMPT) + "\nRequested output schema: " + schema.__name__
     user = json.dumps(context, ensure_ascii=False)
@@ -243,6 +288,20 @@ async def generate(info, schema, context, request_id, *, prompt=None, on_progres
                 f"Provider failure (HTTP {r.status_code}); billing is uncertain.", usage
             )
         if r.status_code != 200:
+            try:
+                error = r.json().get("error", {})
+                metadata = error.get("metadata") or {}
+                raw = metadata.get("raw", "{}")
+                detail = json.loads(raw) if isinstance(raw, str) else raw
+                detail = detail.get("error", detail) if isinstance(detail, dict) else {}
+                usage["provider_error"] = {
+                    "status": r.status_code,
+                    "message": str(error.get("message", ""))[:600],
+                    "provider": str(metadata.get("provider_name", ""))[:100],
+                    "detail": str(detail.get("message", ""))[:600],
+                }
+            except (ValueError, AttributeError, TypeError):
+                pass
             raise ProviderFailure(
                 f"Provider rejected generation (HTTP {r.status_code}); no draft was changed.", usage
             )
@@ -323,14 +382,31 @@ async def generate(info, schema, context, request_id, *, prompt=None, on_progres
             if paper_ids and any(p not in paper_ids for p in output.get("paper_ids", [])):
                 raise ValueError("Provider selected an inaccessible paper")
             return output, usage
-        except (ValidationError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+        except (
+            ValidationError,
+            ValueError,
+            KeyError,
+            IndexError,
+            TypeError,
+            AttributeError,
+        ) as exc:
+            if isinstance(exc, ValidationError):
+                issues = [
+                    {"type": e["type"], "loc": list(e["loc"]), "message": e["msg"][:200]}
+                    for e in exc.errors(include_input=False, include_url=False)[:8]
+                ]
+            else:
+                issues = [{"type": type(exc).__name__, "message": "Invalid or incomplete output"}]
+            usage.setdefault("validation_errors", []).append(
+                {"attempt": attempt + 1, "issues": issues}
+            )
             if attempt:
                 raise ProviderFailure(
                     "Provider output did not satisfy the schema after bounded recovery.", usage
                 ) from None
             user += (
                 "\nPrevious output was invalid. Return complete JSON that satisfies "
-                "every schema field."
+                "every schema field. Correct these validation issues: " + json.dumps(issues)
             )
     raise ProviderFailure("Generation failed", usage)
 
@@ -339,6 +415,10 @@ def strict_schema(value):
     """Strict provider schemas require every property, including empty citation lists."""
     if isinstance(value, dict):
         result = {k: strict_schema(v) for k, v in value.items() if k != "default"}
+        if result.get("type") == "string" and "pattern" in result:
+            # XGrammar rejects regex/length combinations; Pydantic checks both locally.
+            result.pop("minLength", None)
+            result.pop("maxLength", None)
         if result.get("type") == "object":
             result["additionalProperties"] = False
             result["required"] = list(result.get("properties", {}))

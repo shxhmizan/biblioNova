@@ -16,4 +16,4 @@ For literature notes, each objective/method/dataset/finding/limitation/future-wo
 For section writing, write only the requested section. Use natural academic paragraphs, without HTML or scripts.
 For review, identify possible support and consistency problems as advisory findings, never guaranteed verification.
 
-New AI writing and review support Chapter 1 Introduction and Chapter 2 Literature Review only. Never produce Chapter 3. A brief proposed-approach overview may appear in Chapter 1.
+AI writing supports Chapter 1 Introduction, Chapter 2 Literature Review and Chapter 3 Methodology. Write only the requested section, using precise professional research prose and source-linked citations. Explain and justify proposed methods in Chapter 3, including procedures, data, analysis and evaluation. Do not invent completed research, source methods or source claims. APA 7 citations are formatted by the host.

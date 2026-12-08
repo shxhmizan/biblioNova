@@ -11,13 +11,17 @@ class ReportBodyLimit:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not scope["path"].startswith("/report-projects"):
+        if scope["type"] != "http" or not scope["path"].startswith(
+            ("/report-projects", "/account/photo", "/bibliohub", "/billing")
+        ):
             return await self.app(scope, receive, send)
         limit = (
             settings.report_max_upload_bytes + 1024 * 1024
             if scope["path"].endswith(("/document", "/template"))
             else 256000
         )
+        if scope["path"].startswith("/account/photo"):
+            limit = 2 * 1024 * 1024
         headers = dict(scope.get("headers", []))
         try:
             declared = int(headers.get(b"content-length", b"0"))

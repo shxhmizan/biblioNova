@@ -9,12 +9,14 @@ import httpx
 import pytest
 
 from app.auth import Actor
-from app.reporting import domain, jobs, live, provider
+from app.reporting import autonomy, domain, jobs, live, provider
 from app.reporting.models import ReportJob, ReportProject
 from app.reporting.schemas import SectionContent
 from app.reporting.streaming import preview_text
 from tests.test_report_autonomy import agent  # noqa: F401
 from tests.test_report_parallel import prepare_pair
+
+pytestmark = pytest.mark.usefixtures("researcher_access")
 
 REAL_GENERATE = provider.generate
 
@@ -235,6 +237,49 @@ async def test_choice_level_stream_error_is_not_retried(monkeypatch):
     with pytest.raises(provider.ProviderFailure):
         await provider.generate(INFO, SectionContent, {}, "stream-test", on_progress=progress)
     assert len(calls) == 1
+
+
+def test_slow_preview_storage_does_not_turn_each_token_into_a_database_write(
+    client, db_session_factory, agent, monkeypatch
+):
+    import time
+    from types import SimpleNamespace
+
+    prepare_pair(client, db_session_factory)
+    fixture_generate = provider.generate
+    claimed = jobs.claim(db_session_factory)
+    clock, published = [10.0], []
+    monkeypatch.setattr(
+        autonomy,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: clock[0],
+            time=time.time,
+        ),
+    )
+
+    def slow_publish(*args):
+        published.append(clock[0])
+        clock[0] += 2  # A remote write takes longer than the publication interval.
+
+    async def generate(info, schema, context, request_id, **kwargs):
+        output, usage = await fixture_generate(info, schema, context, request_id)
+        callback = kwargs.get("on_progress")
+        if callback:
+            await callback("")
+            content = json.dumps(output)
+            for end in range(1, len(content) + 1):
+                await callback(content[:end])
+            clock[0] += 1.1
+            await callback(content)
+        return output, usage
+
+    monkeypatch.setattr(jobs, "publish_preview", slow_publish)
+    monkeypatch.setattr(provider, "generate", generate)
+    asyncio.run(jobs.run_claim(claimed, db_session_factory))
+    assert len(published) == 3  # Initial, first visible text, and final coalesced update.
+    with db_session_factory() as db:
+        assert db.get(ReportJob, claimed[0]).status == "completed"
 
 
 def test_worker_stream_preview_is_visible_before_validated_section_save(

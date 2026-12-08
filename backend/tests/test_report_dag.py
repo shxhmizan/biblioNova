@@ -24,6 +24,8 @@ from tests.test_report_autonomy import agent, drain, start  # noqa: F401
 from tests.test_report_generation import get, project
 
 
+pytestmark = pytest.mark.usefixtures("researcher_access")
+
 @pytest.fixture
 def graph_agent(agent, monkeypatch):
     monkeypatch.setattr(autonomy, "NEW_WORKFLOW", dag.VERSION)
@@ -130,7 +132,7 @@ def test_graph_validation_and_semantic_dependencies():
         [t | {"depends_on": ["missing"]}],
         [t | {"depends_on": ["map:a"]}],
         [t | {"kind": "shell"}],
-        [t | {"section_id": "3.1"}],
+        [t | {"section_id": "4.1"}],
     ):
         with pytest.raises(ValidationError):
             ExecutionPlan(revision=1, tasks=tasks)
@@ -155,6 +157,37 @@ def test_graph_validation_and_semantic_dependencies():
     bad["outline"][0]["source_ids"] = ["another-users-paper"]
     with pytest.raises(ValueError, match="owned"):
         dag.build(bad, {"targets": ["1.1", "1.2", "2.1"]}, {"abc": {"version": "v"}}, 1)
+
+
+def test_matrix_quote_formatting_keeps_exact_source_and_rejects_changed_content():
+    passage = {
+        "id": "p1:abstract",
+        "paper_id": "p1",
+        "text": "The method uses ABC1 with 10 samples.",
+    }
+    evidence = {"papers": [{"id": "p1", "evidence_level": "abstract_only"}], "passages": [passage]}
+    matrix = {
+        "findings": [
+            {
+                "kind": "observation",
+                "statement": "The source describes a method.",
+                "qualification": "",
+                "citations": [
+                    {
+                        "paper_id": "p1",
+                        "passage_id": "p1:abstract",
+                        "quote": "The method uses ABC1 with 10 samples...",
+                    }
+                ],
+            }
+        ],
+        "missing_information": [],
+    }
+    result = dag.validate_matrix(matrix, [passage], evidence, {}, [])
+    assert result["findings"][0]["citations"][0]["quote"] == "The method uses ABC1 with 10 samples"
+    matrix["findings"][0]["citations"][0]["quote"] = "The method uses ABC1 with 100 samples..."
+    with pytest.raises(ValueError, match="non-matching"):
+        dag.validate_matrix(matrix, [passage], evidence, {}, [])
 
 
 def test_complete_graph_real_mcp_provenance_and_export(client, db_session_factory, graph_agent):
@@ -186,7 +219,11 @@ def test_complete_graph_real_mcp_provenance_and_export(client, db_session_factor
     saved = get(client, p["id"])
     assert set(saved["state"]["sections"]) == {"1.1", "2.1"}
     assert saved["state"]["report_plan"]["version"] == dag.VERSION
-    assert len([c for c in graph_agent if c[0] == "Action"]) == 4
+    assert len([c for c in graph_agent if c[0] == "Action"]) == 3
+    outline_context = next(c for name, c in graph_agent if name == "OutlinePlan")
+    assert {p["id"] for p in outline_context["available_sources"]} == {
+        p["id"] for p in saved["state"]["approved_evidence"]["papers"]
+    }
     assert not any(c[0] == "InterventionDecision" for c in graph_agent)
 
 
@@ -756,12 +793,12 @@ def test_dag_exports_two_chapters_and_optional_supported_figure(
     assert graph(db_session_factory, run)["tasks"]["finish"]["status"] == "succeeded"
     pdf, _ = exports.pdf(saved["state"])
     text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
-    assert "CHAPTER 1" in text.upper() and "CHAPTER 2" in text.upper()
-    assert "CHAPTER 3" not in text.upper()
+    assert "CHAPTER ONE" in text.upper() and "CHAPTER TWO" in text.upper()
+    assert "CHAPTER THREE" not in text.upper()
     docx, _ = exports.docx(saved["state"])
     text = "\n".join(p.text for p in Document(io.BytesIO(docx)).paragraphs)
-    assert "CHAPTER 1" in text.upper() and "CHAPTER 2" in text.upper()
-    assert "CHAPTER 3" not in text.upper()
+    assert "CHAPTER ONE" in text.upper() and "CHAPTER TWO" in text.upper()
+    assert "CHAPTER THREE" not in text.upper()
 
 
 def test_budget_failure_does_not_discard_running_paid_sibling(

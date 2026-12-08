@@ -1,4 +1,7 @@
 from app.models import AnalysisResult, AnalysisSession
+import pytest
+
+pytestmark = pytest.mark.usefixtures("researcher_access")
 
 def _session(factory):
     db = factory(); s = AnalysisSession(user_id="11111111-1111-4111-8111-111111111111", name="Demo", filename="demo.bib", goal="Map a topic", status="completed", raw_bib="", corpus_stats={"valid_count": 2, "skipped_count": 1, "year_min": 2020, "year_max": 2024}, parsed_records=[{"id":"r1","title":"Paper one","author":"A","year":"2020"}]); db.add(s); db.commit(); db.refresh(s)

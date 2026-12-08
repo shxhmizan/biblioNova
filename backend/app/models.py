@@ -15,6 +15,49 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+class BillingAccount(Base):
+    __tablename__ = "billing_accounts"
+
+    owner: Mapped[str] = mapped_column(String(80), primary_key=True)
+    customer_id: Mapped[str | None] = mapped_column(String(255), unique=True)
+    subscription_id: Mapped[str | None] = mapped_column(String(255), unique=True)
+    subscription_plan: Mapped[str | None] = mapped_column(String(20))
+    subscription_status: Mapped[str | None] = mapped_column(String(40))
+    subscription_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_at_period_end: Mapped[bool] = mapped_column(default=False)
+    voucher_plan: Mapped[str | None] = mapped_column(String(20))
+    voucher_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BillingUsage(Base):
+    __tablename__ = "billing_usage"
+
+    owner: Mapped[str] = mapped_column(String(80), primary_key=True)
+    week: Mapped[str] = mapped_column(String(7), primary_key=True)
+    analyses: Mapped[int] = mapped_column(Integer, default=0)
+    reports: Mapped[int] = mapped_column(Integer, default=0)
+    redemption_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    checkouts: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class PlanVoucher(Base):
+    __tablename__ = "plan_vouchers"
+
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    plan: Mapped[str] = mapped_column(String(20))
+    days: Mapped[int] = mapped_column(Integer)
+    redeem_before: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    claimed_by: Mapped[str | None] = mapped_column(String(80))
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BillingEvent(Base):
+    __tablename__ = "billing_events"
+
+    id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class AnalysisSession(Base):
     """A single upload + goal + analysis run. Maps to the thesis concept of a 'session'."""
 
@@ -42,6 +85,7 @@ class AnalysisSession(Base):
     results_retrieved: Mapped[int | None] = mapped_column(Integer, nullable=True)
     results_selected: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    analysis_features: Mapped[list | None] = mapped_column(JSON, nullable=True)
     routing_decision: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     executive_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -141,3 +185,24 @@ class ChatMessage(Base):
 from app.reporting.models import (  # noqa: E402,F401
     ReportProject, ReportRevision, ReportPaper, ReportPassage, ReportFile, ReportJob, ReportScheduler,
 )
+
+
+class HubPost(Base):
+    """An explicitly published workflow; never references a private analysis."""
+
+    __tablename__ = "hub_posts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(String(36), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    summary: Mapped[str] = mapped_column(String(1000))
+    workflow: Mapped[str] = mapped_column(Text)
+    filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    file_content: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    file_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ProfilePhoto(Base):
+    __tablename__ = "profile_photos"
+    user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary)

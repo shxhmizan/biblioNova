@@ -23,7 +23,13 @@ from app.reporting.autonomy_schemas import (
     ReviewDecision,
     section_dependencies,
 )
-from app.reporting.dag_schemas import GraphOutlinePlan, GraphResearchPlan
+from app.reporting.dag_schemas import (
+    DraftPlan,
+    DraftReview,
+    GraphOutlinePlan,
+    GraphResearchPlan,
+    ParagraphEdits,
+)
 from app.reporting.mcp import evidence_client
 from app.reporting.models import (
     ReportJob,
@@ -36,6 +42,7 @@ from app.reporting.models import (
 from app.reporting.schemas import LiteratureOutput, SectionContent
 
 NEW_WORKFLOW = dag.VERSION
+FAST_PIPELINE = True
 
 PROMPT = (
     Path(__file__).resolve().parents[2] / "agents/prompts/proposal.autonomous.v1.md"
@@ -132,7 +139,7 @@ def stop(db, project, status="paused"):
 
 
 def scope_for(text, state):
-    ids = [s["id"] for s in state["outline"] if s["chapter"] in ("1", "2")]
+    ids = [s["id"] for s in state["outline"] if s["chapter"] in ("1", "2", "3")]
     explicit = re.findall(r"\b[1-3]\.[1-9][0-9]?\b", text)
     chapters = re.findall(r"chapter\s+([1-3])\b", text, re.I)
     if explicit:
@@ -192,16 +199,29 @@ def start(db, project, body, infos, request_owner=None):
     stop(db, project, "superseded")
     text = body.text.strip()
     is_question = readonly(text)
-    if not is_question and re.search(r"\bchapter\s*3\b|\b3\.[1-9]", text, re.I):
-        raise HTTPException(
-            422,
-            "New AI generation supports Chapter 1 Introduction and Chapter 2 Literature Review "
-            "only. Historical Chapter 3 content remains accessible.",
-        )
+    if not is_question and any(
+        c not in {"1", "2", "3"} for c in re.findall(r"chapter\s+(\d+)\b", text, re.I)
+    ):
+        raise HTTPException(422, "Report generation supports Chapters 1, 2 and 3")
     state = deepcopy(project.state)
     state["mode"] = "autonomous"
-    if NEW_WORKFLOW == dag.VERSION and any(key.startswith("3.") for key in state["sections"]):
-        state["legacy_evidence"] = dag.legacy_manifest(state)
+    requested = body.chapters or re.findall(r"chapter\s+([1-3])\b", text, re.I)
+    chapters = sorted(set(requested or ["1", "2", "3"]))
+    if not is_question:
+        from app.reporting.schemas import default_outline
+
+        known = {s["chapter"] for s in state["outline"]}
+        state["outline"] += [
+            s for s in default_outline() if s["chapter"] in chapters and s["chapter"] not in known
+        ]
+        state["template_version"] = "refined-thesis-v1"
+        state["citation_style"] = "apa-7"
+        if "3" in chapters:
+            method_section = next(s["id"] for s in state["outline"] if s["chapter"] == "3")
+            state["diagrams"] = [
+                d | {"section_id": method_section} if d.get("kind") == "proposed_methodology" else d
+                for d in state.get("diagrams", [])
+            ]
     if not is_question:
         state["ai_generated_draft"] = True
         state.pop("user_review", None)
@@ -224,6 +244,10 @@ def start(db, project, body, infos, request_owner=None):
     context = {
         "version": VERSION,
         "workflow_version": NEW_WORKFLOW,
+        "pipeline": "draft-first.v1" if FAST_PIPELINE else "legacy",
+        "chapters": chapters,
+        "chapter_selection_explicit": bool(requested),
+        "needs_methodology_plan": "3" in chapters and not state.get("methodology"),
         "quota_owner": request_owner or project.owner,
         "models": infos,
         "consent": body.consent,
@@ -231,9 +255,10 @@ def start(db, project, body, infos, request_owner=None):
         "read_only": is_question,
         "targets": (
             [body.focus_section]
-            if body.focus_section
+            if not body.chapters
+            and body.focus_section
             and re.search(r"this (?:section|paragraph)|make this|what evidence", text, re.I)
-            else scope_for(text, state)
+            else [i for i in scope_for(text, state) if i.split(".")[0] in chapters]
         ),
         "focus_section": body.focus_section,
         "completed_sections": [],
@@ -245,7 +270,12 @@ def start(db, project, body, infos, request_owner=None):
         ),
         "only_selected": bool(re.search(r"only (?:these|selected)", text, re.I)),
         "can_change_direction": not state["sections"]
-        or bool(re.search(r"focus|direction|instead|topic", text, re.I)),
+        or (
+            not body.chapters
+            and bool(
+                re.search(r"focus|direction|instead|topic|methodology|method|design", text, re.I)
+            )
+        ),
         "observations": [],
         "steps": 0,
         "repeats": {},
@@ -256,8 +286,13 @@ def start(db, project, body, infos, request_owner=None):
         "await_template": state.get("template_source", {}).get("version")
         if state.get("template_source", {}).get("status") == "queued"
         else None,
-        "wants_figure": bool(
-            re.search(r"diagram|visual|conceptual figure|architecture figure", text, re.I)
+        "wants_figure": (FAST_PIPELINE and not is_question and "3" in chapters)
+        or bool(
+            re.search(
+                r"diagram|visual|infographic|methodology|conceptual figure|architecture figure",
+                text,
+                re.I,
+            )
         ),
         "planned": False,
         "outlined": False,
@@ -471,7 +506,7 @@ def pending_jobs(db, run):
 
 def section_ready(state, section_id, completed, targets=None):
     item = next((s for s in state["outline"] if s["id"] == section_id), None)
-    if not item or item["chapter"] not in ("1", "2"):
+    if not item or item["chapter"] not in ("1", "2", "3"):
         return False
     dependencies = section_dependencies(item, state["outline"])
     available = set(completed) | {
@@ -516,7 +551,11 @@ def schedule(db, project, run):
         and not run.context.get("read_only")
         and (
             run.context.get("outlined")
-            or (run.context.get("existing") and not run.context.get("can_change_direction"))
+            or (
+                run.context.get("existing")
+                and not run.context.get("can_change_direction")
+                and not run.context.get("needs_methodology_plan")
+            )
         )
     ):
         return dag.schedule(db, project, run)
@@ -567,7 +606,10 @@ def schedule(db, project, run):
     if routine is None:
         fitted = fit_context(coordinator, Action, compact(run, project.state))
         reserve = provider.estimate(coordinator, provider.request_size(Action, fitted, PROMPT))
-    if project.spent_micros + project.reserved_micros + reserve > project.budget_micros:
+    if (
+        settings.report_spending_limit_enabled
+        and project.spent_micros + project.reserved_micros + reserve > project.budget_micros
+    ):
         run.status = "budget_wait"
         message(
             db,
@@ -674,6 +716,13 @@ def allowed(run, state):
     selected_ids = {p["id"] for p in state.get("approved_evidence", {}).get("papers", [])}
     if c.get("candidates") and set(c["candidates"]) != selected_ids:
         actions.append("select_papers")
+        recent = c.get("action_history", [])[-2:]
+        if (
+            not selected_ids
+            and len(recent) == 2
+            and all(a["action"] == "search_corpus" for a in recent)
+        ):
+            actions.remove("search_corpus")
     if state.get("approved_evidence", {}).get("papers"):
         actions += [
             "get_paper_content",
@@ -681,9 +730,16 @@ def allowed(run, state):
             "search_evidence",
             "get_source_passage",
         ]
-        if c.get("retrieved") and not c.get("notes_prepared") and not c["completed_sections"]:
+        if (
+            c.get("pipeline") != "draft-first.v1"
+            and c.get("retrieved")
+            and not c.get("notes_prepared")
+            and not c["completed_sections"]
+        ):
             actions.append("prepare_notes")
-        if not c["planned"] and (not c["existing"] or c.get("direction_changed")):
+        if not c["planned"] and (
+            not c["existing"] or c.get("direction_changed") or c.get("needs_methodology_plan")
+        ):
             actions.append("plan_brief")
         if c["planned"] or c["existing"]:
             if (
@@ -776,6 +832,73 @@ def routine_action(run, state):
     c = run.context
     if c["read_only"] or c.get("errors"):
         return None
+    # Corpus search returns paper metadata; use the evidence tool for source passages.
+    recent = c.get("action_history", [])[-2:]
+    if c.get("pipeline") == "draft-first.v1" and (
+        not c.get("existing") or c.get("needs_methodology_plan")
+    ):
+        routine = None
+        if not c.get("analysis_inspected"):
+            routine = Action(action="inspect_analysis", summary="Reading the saved analysis")
+        elif (
+            not c.get("candidates")
+            and not c.get("retrieved")
+            and not state.get("approved_evidence", {}).get("papers")
+            and not any(a["action"] == "search_corpus" for a in recent)
+        ):
+            routine = Action(
+                action="search_corpus",
+                query=state["brief"]["direction"][:300],
+                summary="Finding relevant sources in the attached corpus",
+            )
+        elif state.get("approved_evidence", {}).get("papers") and not c.get("retrieved"):
+            routine = Action(
+                action="search_evidence",
+                query=state["brief"]["direction"][:300],
+                summary="Reading the selected uploaded sources",
+            )
+        elif c.get("retrieved") and not c["planned"]:
+            routine = Action(
+                action="plan_brief",
+                summary="Planning the research, outline and methodology together",
+            )
+        if routine and routine.action in allowed(run, state):
+            return routine.model_dump()
+    if (
+        not c.get("retrieved")
+        and state.get("approved_evidence", {}).get("papers")
+        and (
+            (recent and recent[-1]["action"] == "select_papers")
+            or (len(recent) == 2 and all(a["action"] == "search_corpus" for a in recent))
+        )
+    ):
+        return Action(
+            action="search_evidence",
+            query=state["brief"]["direction"][:300],
+            summary="Reading passages from selected papers instead of repeating metadata searches",
+        ).model_dump()
+    if (
+        not c.get("retrieved")
+        and len(recent) == 2
+        and recent[-1]["action"] == "search_evidence"
+        and recent[-2]["action"] in ("search_corpus", "search_evidence")
+        and c.get("questions", 0) < 2
+    ):
+        return Action(
+            action="clarify",
+            summary=(
+                "The selected sources did not provide passages for this topic; "
+                "further reworded searches would not advance the draft"
+            ),
+            question=(
+                "No source passages were found for this topic. Would you like to add sources "
+                "or choose a direction covered by the current corpus?"
+            ),
+            suggestions=[
+                "I will add relevant sources",
+                "Choose a direction covered by the current corpus",
+            ],
+        ).model_dump()
     if c.get("external_search") and not c.get("external_calls"):
         return None
     if not c["planned"] and (not c["existing"] or c.get("can_change_direction")):
@@ -923,6 +1046,7 @@ async def execute(job_id, token, factory):
         routine = job.payload.get("routine_action")
         instruction = run.instruction
         plan_revision = job.payload.get("plan_revision", job.base_revision)
+        project_id, run_id = project.id, run.id
         snap = snapshot(db, project, run, job)
         db.commit()
     usage = {}
@@ -930,6 +1054,8 @@ async def execute(job_id, token, factory):
     async def generate(schema, context, role):
         nonlocal usage
         info = run_context["models"][role]
+        if schema is DraftPlan:
+            info = info | {"output_limit": settings.report_plan_max_output_tokens}
         fitted = fit_context(info, schema, context)
         context.clear()
         context.update(fitted)
@@ -984,7 +1110,7 @@ async def execute(job_id, token, factory):
                     "section_id": section.get("id") if isinstance(section, dict) else section,
                 },
             )
-            last_preview, last_published = text, now
+            last_preview, last_published = text, time.monotonic()
 
         options = {"on_progress": on_progress} if schema.__name__ in FIELDS else {}
         try:
@@ -1006,6 +1132,24 @@ async def execute(job_id, token, factory):
         if node["kind"] == "map_source":
             usage["evidence_seconds"] = round(time.monotonic() - started, 3)
         return {"dag_output": output}, usage
+
+    if (
+        node
+        and run_context.get("pipeline") == "draft-first.v1"
+        and (node["kind"] == "review_section" or node["id"] == "consistency:1")
+    ):
+        return {
+            "action": routine,
+            "review_section": node["section_id"] or "cross_chapter",
+            "review": {
+                "findings": [
+                    "Corrected content passed automatic citation checks; "
+                    "semantic re-review remains required."
+                ],
+                "revise_sections": [],
+            },
+            "consistency_checked": node["kind"] == "consistency",
+        }, usage
 
     if node and node["kind"] == "consistency":
         stamp = dag.consistency_stamp(state, run_context)
@@ -1037,8 +1181,6 @@ async def execute(job_id, token, factory):
 
     try:
         if a.action in TOOLS:
-            if run_context["tool_calls"] >= 20:
-                return result | {"action_error": "Tool-call limit reached"}, usage
             retrieval_started = time.monotonic()
             external = a.action == "search_external_papers"
             snap["external_query"] = a.query
@@ -1121,6 +1263,7 @@ async def execute(job_id, token, factory):
                 passages = [p for p in snap["passages"] if p["id"] in refs][:12]
             work = {
                 "authenticated_request": instruction,
+                "selected_chapters": run_context.get("chapters", ["1", "2"]),
                 "task": a.action,
                 "action_request": a.summary,
                 "advisory_findings": state.get("advisory_findings", [])[:8],
@@ -1135,6 +1278,7 @@ async def execute(job_id, token, factory):
                     "corpus_stats": state.get("analysis_snapshot", {}).get("corpus_stats"),
                     "numerical_facts": state.get("analysis_numbers", [])[:30],
                 },
+                "methodology": state.get("methodology"),
                 "brief": {
                     k: str(v)[:600]
                     for k, v in state["brief"].items()
@@ -1183,13 +1327,49 @@ async def execute(job_id, token, factory):
                 result["passages"] = work["passages"]
             elif a.action == "plan_brief":
                 work.pop("section_summaries")
-                result["plan"] = await generate(
-                    GraphResearchPlan
-                    if run_context.get("workflow_version") == dag.VERSION
-                    else ResearchPlan,
-                    work,
-                    "literature",
-                )
+                if run_context.get("pipeline") == "draft-first.v1":
+                    work["completed_analysis"].pop("numerical_facts", None)
+                    work["available_sources"] = [
+                        {
+                            "id": p["id"],
+                            "metadata": {
+                                k: str(v)[:500]
+                                for k, v in p["metadata"].items()
+                                if k in ("title", "author", "year", "doi")
+                            },
+                            "evidence_level": p["evidence_level"],
+                        }
+                        for p in state.get("approved_evidence", {}).get("papers", [])
+                    ]
+                    work["planning_contract"] = (
+                        "Plan the research brief and ONLY the selected chapters: "
+                        "Chapter 1 Introduction, "
+                        "Chapter 2 Literature Review, Chapter 3 Methodology. Include evidence "
+                        "assignments and recommended methodology in ONE "
+                        "response. Use only owned source IDs. Keep section dependencies minimal "
+                        "so independent sections can run in parallel. Recommend a feasible method, "
+                        "explain why it fits the objectives, compare alternatives, describe data "
+                        "collection, analysis, evaluation and limitations. Give 2–8 short step "
+                        "labels for an infographic. These are proposed methods, never completed "
+                        "experiments. Respect user-specified methods and disclose access "
+                        "assumptions."
+                    )
+                    combined = DraftPlan.model_validate(
+                        await generate(DraftPlan, work, "literature")
+                    )
+                    result.update(
+                        plan=combined.research.model_dump(),
+                        outline=combined.outline.as_outline().model_dump(),
+                        methodology=combined.methodology.model_dump(),
+                    )
+                else:
+                    result["plan"] = await generate(
+                        GraphResearchPlan
+                        if run_context.get("workflow_version") == dag.VERSION
+                        else ResearchPlan,
+                        work,
+                        "literature",
+                    )
             elif a.action == "plan_outline":
                 work.pop("passages")
                 work["existing_outline"] = state["outline"]
@@ -1198,7 +1378,8 @@ async def execute(job_id, token, factory):
                 ]
                 if run_context.get("workflow_version") == dag.VERSION:
                     work["planning_contract"] = (
-                        "Chapters 1 and 2 only. Each section needs its purpose, evidence "
+                        "Selected chapters from Chapters 1–3. Each section needs its purpose, "
+                        "evidence "
                         "requirements, selected owned source_ids (or empty for all selected), "
                         "essential_source_ids, and explicit depends_on section IDs. Objectives "
                         "depend on the problem statement; comparison depends on evidence, not the "
@@ -1207,10 +1388,14 @@ async def execute(job_id, token, factory):
                     work["available_sources"] = [
                         {
                             "id": p["id"],
-                            "metadata": p["metadata"],
+                            "metadata": {
+                                k: v
+                                for k, v in p["metadata"].items()
+                                if k in ("title", "author", "year", "doi", "abstract")
+                            },
                             "evidence_level": p["evidence_level"],
                         }
-                        for p in snap["papers"]
+                        for p in state.get("approved_evidence", {}).get("papers", [])
                     ]
                 result["outline"] = await generate(
                     GraphOutlinePlan
@@ -1235,10 +1420,136 @@ async def execute(job_id, token, factory):
                         )
                     }, usage
                 work["current_content"] = state["sections"].get(a.section_id, {}).get("content")
-                result["content"] = await generate(SectionContent, work, "writer")
+                if (
+                    node
+                    and node["id"].startswith("correct:")
+                    and run_context.get("pipeline") == "draft-first.v1"
+                ):
+                    review = (
+                        run_context["graph"]["tasks"]["consistency:0"]
+                        .get("output", {})
+                        .get("review", {})
+                    )
+                    issues = [
+                        f
+                        for f in review.get("paragraph_findings", [])
+                        if f["section_id"] == a.section_id
+                    ]
+                    current = deepcopy(work["current_content"])
+                    allowed_indices = {f["paragraph_index"] for f in issues}
+                    if not allowed_indices or not allowed_indices <= set(
+                        range(len(current["paragraphs"]))
+                    ):
+                        raise ValueError(
+                            "Review must identify valid paragraph indices before correction"
+                        )
+                    work["task"] = (
+                        "Return edits ONLY for flagged paragraph indices. Preserve citations "
+                        "and meaning elsewhere."
+                    )
+                    work["paragraph_findings"] = issues
+                    edits = ParagraphEdits.model_validate(
+                        await generate(ParagraphEdits, work, "writer")
+                    )
+                    indices = [e.paragraph_index for e in edits.edits]
+                    if len(set(indices)) != len(indices) or not set(indices) <= allowed_indices:
+                        raise ValueError("Correction edits exceed the flagged paragraphs")
+                    for edit in edits.edits:
+                        current["paragraphs"][edit.paragraph_index] = edit.paragraph.model_dump()
+                    result["content"] = current
+                else:
+                    result["content"] = await generate(SectionContent, work, "writer")
                 result["passages"] = work["passages"]
             elif a.action == "plan_figure":
-                result["diagram"] = await generate(Diagram, work, "writer")
+                if state.get("methodology") and run_context.get("pipeline") == "draft-first.v1":
+                    from app.reporting import infographics
+                    from app.reporting.models import ReportFile
+                    from app.reporting.storage import storage
+
+                    method = state["methodology"]
+                    result["diagram"] = Diagram(
+                        title="Proposed research methodology",
+                        kind="proposed_methodology",
+                        nodes=method["steps"],
+                        caption="AI-generated infographic of the recommended research design; "
+                        "proposed work, not completed research. Review all image labels.",
+                        section_id=a.section_id,
+                    ).model_dump()
+                    text = infographics.prompt(method)
+                    key = dag.digest({"methodology": method, "model": settings.report_image_model})
+                    with factory() as db:
+                        cached = (
+                            db.get(ReportJob, job_id).payload.get("provider_cache", {}).get(key)
+                        )
+                        asset = next(
+                            (
+                                f
+                                for f in db.scalars(
+                                    select(ReportFile).where(
+                                        ReportFile.project_id == project_id,
+                                        ReportFile.kind == "infographic",
+                                    )
+                                )
+                                if f.metadata_json.get("methodology_hash") == key
+                                and storage.path(f.storage_key).is_file()
+                            ),
+                            None,
+                        )
+                        existing_image = (
+                            {
+                                "file_id": asset.id,
+                                "model": asset.metadata_json["model"],
+                                "content_hash": asset.content_hash,
+                            }
+                            if asset
+                            else None
+                        )
+                    if existing_image:
+                        result["image"] = existing_image
+                    elif cached:
+                        result["image"] = cached["output"]
+                        usage = merge_usage(usage, cached["usage"])
+                    else:
+                        info = await infographics.model_info()
+                        jobs.reserve_provider_call(
+                            factory, job_id, token, infographics.estimate(info, text), usage
+                        )
+                        jobs.checkpoint(
+                            factory,
+                            job_id,
+                            token,
+                            "Generating the methodology infographic",
+                            paid_start=True,
+                        )
+                        content, image_usage = await infographics.generate(info, text)
+                        usage = merge_usage(usage, image_usage)
+                        storage_key, digest = storage.put(content)
+                        with factory() as db:
+                            file = ReportFile(
+                                project_id=project_id,
+                                kind="infographic",
+                                storage_key=storage_key,
+                                content_hash=digest,
+                                size=len(content),
+                                metadata_json={
+                                    "format": "png",
+                                    "model": info["model"],
+                                    "methodology_hash": key,
+                                    "run_id": run_id,
+                                },
+                            )
+                            db.add(file)
+                            db.commit()
+                            result["image"] = {
+                                "file_id": file.id,
+                                "model": info["model"],
+                                "content_hash": digest,
+                            }
+                        jobs.cache_provider_response(
+                            factory, job_id, token, key, result["image"], image_usage, usage
+                        )
+                else:
+                    result["diagram"] = await generate(Diagram, work, "writer")
             elif a.action == "validate":
                 eligible = [
                     i
@@ -1255,7 +1566,7 @@ async def execute(job_id, token, factory):
                 work["draft"] = {target: state["sections"].get(target, {}).get("content", {})}
                 # Final section review also checks the shared plan against both chapters.
                 work["consistency_scope"] = (
-                    "Chapters 1 and 2; summaries are context, not source evidence"
+                    "Selected chapters; summaries are context, not source evidence"
                 )
                 cited = {
                     c["passage_id"]
@@ -1271,7 +1582,7 @@ async def execute(job_id, token, factory):
                 ):
                     work["final_consistency"] = {
                         "scope": (
-                            "Check objectives, terminology and scope across Chapters 1 and 2"
+                            "Check objectives, terminology and scope across the selected chapters"
                         ),
                         "coverage": (
                             "Bounded first and last paragraph excerpts; "
@@ -1286,7 +1597,7 @@ async def execute(job_id, token, factory):
                                 )
                             ]
                             for key, value in state["sections"].items()
-                            if key.startswith(("1.", "2."))
+                            if key.startswith(("1.", "2.", "3."))
                         },
                     }
                     result["consistency_checked"] = True
@@ -1322,6 +1633,26 @@ async def execute(job_id, token, factory):
                             "section reviews assess source support."
                         )
                     }
+                    if run_context.get("pipeline") == "draft-first.v1":
+                        work["task"] = (
+                            "Review the complete supplied draft once for source support, "
+                            "overclaiming, methodology suitability and chapter consistency. "
+                            "Return actionable findings and at most two section IDs requiring "
+                            "correction. Do not rewrite sound sections."
+                        )
+                        work["draft"] = {
+                            sid: value["content"]
+                            for sid, value in state["sections"].items()
+                            if sid in run_context["targets"]
+                        }
+                        cited = {
+                            ref["passage_id"]
+                            for value in work["draft"].values()
+                            for paragraph in value["paragraphs"]
+                            for ref in paragraph["citations"]
+                        }
+                        work["passages"] = [p for p in snap["passages"] if p["id"] in cited]
+                        work["final_consistency"] = {"coverage": "Complete draft paragraphs"}
                     result["consistency_checked"] = True
                     target = "cross_chapter"
                 if node and node["kind"] == "review_section" and result.get("consistency_checked"):
@@ -1337,7 +1668,17 @@ async def execute(job_id, token, factory):
                         work.pop("final_consistency", None)
                         result.pop("consistency_checked", None)
                 result["review_section"] = target
-                result["review"] = await generate(ReviewDecision, work, "review")
+                review_schema = (
+                    DraftReview
+                    if run_context.get("pipeline") == "draft-first.v1"
+                    else ReviewDecision
+                )
+                if review_schema is DraftReview:
+                    work["paragraph_numbering"] = (
+                        "Zero-based paragraph_index in each section. For every revise_sections "
+                        "ID, include the specific paragraph_findings that require edits."
+                    )
+                result["review"] = await generate(review_schema, work, "review")
                 if node and node["kind"] == "review_section" and result.get("consistency_checked"):
                     result["consistency_input"] = dag.consistency_stamp(state, run_context)
             else:
@@ -1358,11 +1699,55 @@ async def execute(job_id, token, factory):
     return result, usage
 
 
+def apply_outline(state, c, run, outline):
+    scoped = (
+        (
+            set(c["targets"])
+            != {s["id"] for s in state["outline"] if s["chapter"] in ("1", "2", "3")}
+        )
+        if dag.enabled(run)
+        else len(c["targets"]) < len(state["outline"])
+    )
+    if c["existing"] and scoped:
+        c["observations"].append({"notice": "Existing outline preserved for a scoped edit"})
+        if dag.enabled(run):
+            c["outlined"] = True
+    else:
+        plan = (GraphOutlinePlan if dag.enabled(run) else OutlinePlan).model_validate(outline)
+        domain.invalidate(state, "outline")
+        selected = (
+            set(c["chapters"])
+            if c.get("chapter_selection_explicit")
+            else {s.chapter for s in plan.sections}
+        )
+        preserved = [s for s in state["outline"] if s["chapter"] not in selected]
+        state["outline"] = sorted(
+            preserved + [s.model_dump() for s in plan.sections],
+            key=lambda s: tuple(map(int, s["id"].split("."))),
+        )
+        titles = state.get("chapter_titles", {})
+        from app.reporting.schemas import CHAPTERS
+
+        state["chapter_titles"] = titles | {chapter: CHAPTERS[chapter][0] for chapter in selected}
+        state["template_interpretation"] = {
+            "source": "built-in structural reference",
+            "structure": state["chapter_titles"],
+            "citation_style": state.get("citation_style", "author-date"),
+            "rendering_template": state["template_version"],
+            "custom_structure": True,
+        }
+        c["targets"] = [s["id"] for s in state["outline"] if s["chapter"] in selected]
+        c["outlined"] = True
+        decision(state, run, "agent_selected_default", state["outline"], plan.rationale)
+
+
 def merge_usage(a, b):
     return {
         "cost_micros": a.get("cost_micros", 0) + b.get("cost_micros", 0),
         "calls": a.get("calls", []) + b.get("calls", []),
         "estimated_cost": a.get("estimated_cost", False) or b.get("estimated_cost", False),
+        **({"provider_error": b["provider_error"]} if b.get("provider_error") else {}),
+        **({"validation_errors": b["validation_errors"]} if b.get("validation_errors") else {}),
     }
 
 
@@ -1392,6 +1777,11 @@ def canonical_source_quote(source, quote):
         return None
     if quote in source:
         return quote
+    trimmed = re.sub(r"(?:\.{3}|…)$", "", quote.strip()).rstrip()
+    if trimmed != quote.strip() and len(trimmed) >= 20:
+        quote = trimmed
+        if quote in source:
+            return quote
     parts = re.split(r"\s+", quote.strip())
     first = parts[0]
     if first.lower() in {"the", "a", "an", "this", "these", "our", "we", "in", "however"}:
@@ -1543,7 +1933,11 @@ def apply(db, project, job, result):
             state["brief"]["working_title"] = a.query
             domain.invalidate(state, "direction")
             c["direction_changed"] = True
-            c["targets"] = [s["id"] for s in state["outline"] if s["chapter"] in ("1", "2")]
+            c["targets"] = [
+                s["id"]
+                for s in state["outline"]
+                if s["chapter"] in c.get("chapters", ["1", "2", "3"])
+            ]
             c["completed_sections"] = []
             c["planned"] = c["outlined"] = False
             decision(
@@ -1596,7 +1990,10 @@ def apply(db, project, job, result):
             identity = {
                 k: state["brief"].get(k, "") for k in ("author", "institution", "programme")
             }
-            state["brief"] = plan.brief.model_dump() | identity
+            proposed = plan.brief.model_dump() | identity
+            if c["existing"] and not c.get("direction_changed"):
+                proposed.update({key: value for key, value in state["brief"].items() if value})
+            state["brief"] = proposed
             decision(
                 state,
                 run,
@@ -1613,44 +2010,21 @@ def apply(db, project, job, result):
                     "Requires checking before conducting research",
                 )
             c["planned"] = True
+            if result.get("methodology"):
+                state["methodology"] = result["methodology"]
+                decision(
+                    state,
+                    run,
+                    "proposed_research_decision",
+                    result["methodology"],
+                    "Recommended methodology; user may revise before conducting research",
+                )
+            if result.get("outline"):
+                apply_outline(state, c, run, result["outline"])
         elif a.action == "plan_outline":
-            scoped = (
-                (
-                    set(c["targets"])
-                    != {s["id"] for s in state["outline"] if s["chapter"] in ("1", "2")}
-                )
-                if dag.enabled(run)
-                else len(c["targets"]) < len(state["outline"])
-            )
-            if c["existing"] and scoped:
-                c["observations"].append({"notice": "Existing outline preserved for a scoped edit"})
-                if dag.enabled(run):
-                    c["outlined"] = True
-            else:
-                plan = (GraphOutlinePlan if dag.enabled(run) else OutlinePlan).model_validate(
-                    result["outline"]
-                )
-                domain.invalidate(state, "outline")
-                historical = (
-                    [s for s in state["outline"] if s["chapter"] == "3"] if dag.enabled(run) else []
-                )
-                historical_title = state.get("chapter_titles", {}).get("3", "Methodology (legacy)")
-                state["outline"] = [s.model_dump() for s in plan.sections] + historical
-                state["chapter_titles"] = {str(i): v for i, v in enumerate(plan.chapter_titles, 1)}
-                if historical:
-                    state["chapter_titles"]["3"] = historical_title
-                state["template_interpretation"] = {
-                    "source": "built-in structural reference",
-                    "structure": state["chapter_titles"],
-                    "citation_style": "author-date",
-                    "rendering_template": "uitm-style-v1",
-                    "custom_structure": True,
-                }
-                c["targets"] = [s["id"] for s in state["outline"] if s["chapter"] in ("1", "2")]
-                c["outlined"] = True
-                decision(state, run, "agent_selected_default", state["outline"], plan.rationale)
+            apply_outline(state, c, run, result["outline"])
         elif a.action in ("draft_section", "revise_section"):
-            if not a.section_id.startswith(("1.", "2.")) or a.section_id not in c["targets"]:
+            if not a.section_id.startswith(("1.", "2.", "3.")) or a.section_id not in c["targets"]:
                 raise ValueError("Section outside scope")
             if job.payload.get("dag_task"):
                 warnings = [
@@ -1709,6 +2083,14 @@ def apply(db, project, job, result):
             spec = Diagram.model_validate(result["diagram"]).model_dump()
             if spec["section_id"] not in {s["id"] for s in state["outline"]}:
                 raise ValueError("Diagram section does not exist")
+            if result.get("image"):
+                from app.reporting.models import ReportFile
+
+                image = db.get(ReportFile, result["image"]["file_id"])
+                if not image or image.project_id != project.id or image.kind != "infographic":
+                    raise ValueError("Generated infographic must belong to this report")
+                spec["image_file_id"] = image.id
+                spec["image_model"] = image.metadata_json["model"]
             spec["provenance"] = {
                 "run_id": run.id,
                 "kind": "proposed_research_decision",
@@ -1737,6 +2119,13 @@ def apply(db, project, job, result):
             c["reviewed_sections"] = list(
                 dict.fromkeys(c.get("reviewed_sections", []) + [result["review_section"]])
             )
+            if (
+                result["review_section"] == "cross_chapter"
+                and c.get("pipeline") == "draft-first.v1"
+            ):
+                c["reviewed_sections"] = list(c["targets"])
+                for sid in c["targets"]:
+                    state["sections"][sid]["review_status"] = "reviewed"
             c["validated"] = set(c["targets"]) <= set(c["reviewed_sections"])
             state["technical_validation"] = {
                 "advisory": True,

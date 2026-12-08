@@ -1,6 +1,9 @@
 from app.models import AnalysisResult, AnalysisSession
 from app.services.chat import answer_question, build_grounding_context
+import pytest
 
+
+pytestmark = pytest.mark.usefixtures("researcher_access")
 
 def _session():
     return AnalysisSession(

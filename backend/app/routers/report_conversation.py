@@ -258,7 +258,7 @@ async def resume(
     context["models"] = model_infos
     if project.state.get("template_source", {}).get("status") != "queued":
         context["await_template"] = None
-    context["targets"] = [i for i in context["targets"] if i.startswith(("1.", "2."))]
+    context["targets"] = [i for i in context["targets"] if i.startswith(("1.", "2.", "3."))]
     context["version"] = autonomy.VERSION
     # Each resumption receives a new checkpoint index; an old job cannot be claimed twice.
     context["steps"] += 1
@@ -284,7 +284,7 @@ async def resume(
         except ValueError as exc:
             raise HTTPException(
                 409,
-                "The saved plan needs valid Chapter 1–2 dependencies "
+                "The saved plan needs valid Chapter 1–3 dependencies "
                 "and selected evidence before Resume.",
             ) from exc
     autonomy.message(db, project, run, "Continuing from the saved draft and evidence.")
@@ -322,13 +322,15 @@ def budget(
     db: Session = Depends(get_db),
 ):
     project = mutation(db, actor, project_id, body.revision)
-    if body.limit_usd > settings.report_max_cost_usd:
+    if settings.report_spending_limit_enabled and body.limit_usd > settings.report_max_cost_usd:
         raise HTTPException(422, "Budget exceeds the configured per-report maximum")
     if body.limit_usd * 1e6 < project.spent_micros + project.reserved_micros:
         raise HTTPException(409, "Budget cannot be lower than existing charges and reservations")
     project.budget_micros = int(body.limit_usd * 1e6)
     db.commit()
-    return {"limit_usd": project.budget_micros / 1e6}
+    return {
+        "limit_usd": project.budget_micros / 1e6 if settings.report_spending_limit_enabled else None
+    }
 
 
 @router.post("/{project_id}/reviewed")

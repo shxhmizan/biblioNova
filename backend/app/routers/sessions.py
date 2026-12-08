@@ -5,6 +5,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session as DBSession
 
 from app.db import get_db
+from app.billing_access import report_export_access
 from app.auth import Actor, get_actor
 from app.models import AgentEvent, AnalysisResult, AnalysisSession, Report
 from app.schemas import (
@@ -215,7 +216,7 @@ def get_session_results(session_id: str, db: DBSession = Depends(get_db)) -> lis
     return output
 
 
-@router.get("/{session_id}/overview.pdf")
+@router.get("/{session_id}/overview.pdf", dependencies=[Depends(report_export_access)])
 def get_analysis_overview(session_id: str, db: DBSession = Depends(get_db)) -> Response:
     from app.services.reports import _by_agent, render_analysis_overview
 

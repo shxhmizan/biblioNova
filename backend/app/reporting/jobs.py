@@ -18,6 +18,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import OperationalError
 
 from app.config import settings
 from app.db import SessionLocal
@@ -76,7 +77,7 @@ def scheduler(db):
 
 
 def job_out(job):
-    return {
+    result = {
         k: getattr(job, k)
         for k in (
             "id",
@@ -92,6 +93,16 @@ def job_out(job):
             "updated_at",
         )
     }
+    usage = result.get("usage") or {}
+    if isinstance(usage.get("provider_error"), dict):
+        # Raw upstream diagnostics can echo server credentials; retain them only in the DB.
+        detail = usage["provider_error"]
+        result["usage"] = usage | {
+            "provider_error": {k: detail[k] for k in ("status", "provider") if k in detail}
+        }
+    if result["status"] == "failed" and result["progress"] == "Completed":
+        result["progress"] = "Validation failed; saved writing preserved"
+    return result
 
 
 def model_for(kind):
@@ -146,10 +157,10 @@ async def enqueue(db, project, body, preflight_info=None, request_owner=None):
     domain.check_revision(project, body.revision)
     state = project.state
     approvals = state["approvals"]
-    if body.kind in ("section", "review") and not (body.section_id or "").startswith(("1.", "2.")):
-        raise HTTPException(
-            422, "AI generation supports Chapters 1 and 2 only; legacy Chapter 3 is preserved"
-        )
+    if body.kind in ("section", "review") and not (body.section_id or "").startswith(
+        ("1.", "2.", "3.")
+    ):
+        raise HTTPException(422, "Select a section in Chapters 1, 2 or 3")
     if body.kind == "recommend" and "direction" not in approvals:
         raise HTTPException(409, "Approve a direction first")
     if body.kind in ("section", "review") and "evidence" not in approvals:
@@ -242,7 +253,10 @@ async def enqueue(db, project, body, preflight_info=None, request_owner=None):
     if body.kind in PAID:
         info = preflight_info or await preflight(body.kind, body.consent)
         reserve = provider.estimate(info)
-        if project.spent_micros + project.reserved_micros + reserve > project.budget_micros:
+        if (
+            settings.report_spending_limit_enabled
+            and project.spent_micros + project.reserved_micros + reserve > project.budget_micros
+        ):
             raise HTTPException(409, "Insufficient report budget; existing drafts remain available")
         payload["provider_info"] = info
     project.reserved_micros += reserve
@@ -420,7 +434,10 @@ def reserve_provider_call(factory, job_id, token, required, usage):
         )
         total = usage.get("cost_micros", 0) + required
         remaining_reservations = project.reserved_micros - job.reserved_micros
-        if project.spent_micros + remaining_reservations + total > project.budget_micros:
+        if (
+            settings.report_spending_limit_enabled
+            and project.spent_micros + remaining_reservations + total > project.budget_micros
+        ):
             job.payload = job.payload | {"budget_wait": True}
             db.commit()
             raise provider.ProviderFailure(
@@ -519,9 +536,9 @@ async def execute(job_id, token, factory):
         project = db.get(ReportProject, job.project_id)
         kind = job.kind
         if kind in ("section", "review") and not (job.payload.get("section_id") or "").startswith(
-            ("1.", "2.")
+            ("1.", "2.", "3.")
         ):
-            raise ValueError("Chapter 3 AI generation is retired; historical content is preserved")
+            raise ValueError("Select a valid section in Chapters 1, 2 or 3")
         data = deepcopy(job.payload)
         state = deepcopy(project.state)
         if (
@@ -589,7 +606,9 @@ async def execute(job_id, token, factory):
 
             with tempfile.TemporaryDirectory(prefix="biblionova-export-") as temp:
                 snapshot_path = Path(temp) / "snapshot.json"
-                snapshot_path.write_text(json.dumps(saved.snapshot))
+                from app.reporting.exports import with_images
+
+                snapshot_path.write_text(json.dumps(with_images(db, project.id, saved.snapshot)))
                 snapshot_path.chmod(0o600)
                 output_path = Path(temp) / "export"
                 from app.reporting.subprocesses import isolated
@@ -1101,7 +1120,12 @@ async def worker():
     while True:
         tasks = {t for t in tasks if not t.done()}
         if len(tasks) < settings.report_max_concurrency:
-            claimed = claim()
+            try:
+                claimed = claim()
+            except OperationalError:
+                log.warning("report_worker database unavailable; retrying queue poll in 5 seconds")
+                await asyncio.sleep(5)
+                continue
             if claimed:
                 tasks.add(asyncio.create_task(run_claim(claimed)))
                 continue

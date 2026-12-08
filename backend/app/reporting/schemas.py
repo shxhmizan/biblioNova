@@ -26,7 +26,7 @@ class Brief(Strict):
     author: str = Field("", max_length=255)
     programme: str = Field("", max_length=255)
     institution: str = Field("Universiti Teknologi MARA", max_length=255)
-    template: Literal["uitm-style-v1"] = "uitm-style-v1"
+    template: Literal["uitm-style-v1", "refined-thesis-v1"] = "uitm-style-v1"
 
 
 CHAPTERS = {
@@ -45,6 +45,16 @@ CHAPTERS = {
             "Conclusion",
         ],
     ),
+    "3": (
+        "Methodology",
+        [
+            "Research design and methodological rationale",
+            "Research phases and procedures",
+            "Data collection and preparation",
+            "Evaluation and validation",
+            "Conclusion",
+        ],
+    ),
 }
 
 
@@ -57,8 +67,8 @@ def default_outline():
 
 
 class OutlineItem(Strict):
-    id: str = Field(pattern=r"^[1-2]\.[1-9][0-9]?$", max_length=5)
-    chapter: Literal["1", "2"]
+    id: str = Field(pattern=r"^[1-3]\.[1-9][0-9]?$", max_length=5)
+    chapter: Literal["1", "2", "3"]
     title: str = Field(min_length=1, max_length=200)
     guidance: str = Field("", max_length=2000)
     depends_on: list[str] = Field(default_factory=list, max_length=24)

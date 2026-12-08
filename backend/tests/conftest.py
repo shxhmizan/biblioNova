@@ -6,9 +6,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.auth import Actor, get_actor
 from app.db import Base, get_db
 from app.main import app
-from app.auth import Actor, get_actor
 
 
 @pytest.fixture()
@@ -61,3 +61,19 @@ def private_report_test_storage(tmp_path, monkeypatch):
     from app.config import settings
 
     monkeypatch.setattr(settings, "report_storage_dir", str(tmp_path / "report-storage"))
+    # Keep budget-boundary tests independent of the developer's unlimited-spending mode.
+    monkeypatch.setattr(settings, "report_spending_limit_enabled", True)
+
+
+@pytest.fixture()
+def researcher_access(db_session_factory):
+    """Existing paid-feature acceptance tests run with explicit Researcher access."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.models import BillingAccount
+
+    with db_session_factory() as db:
+        db.add(BillingAccount(owner="user:11111111-1111-4111-8111-111111111111",
+                              voucher_plan="researcher",
+                              voucher_until=datetime.now(UTC) + timedelta(days=30)))
+        db.commit()

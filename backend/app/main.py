@@ -2,11 +2,15 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.auth import require_session_access
+from app.billing_access import chat_access, report_generation_access
 from app.config import settings
 from app.reporting.limits import ReportBodyLimit
 from app.routers import (
+    account,
     acquisition,
     analysis,
+    bibliohub,
+    billing,
     chat,
     goals,
     health,
@@ -37,9 +41,13 @@ app.include_router(goals.router)
 app.include_router(sessions.router, dependencies=[Depends(require_session_access)])
 app.include_router(acquisition.router, dependencies=[Depends(require_session_access)])
 app.include_router(analysis.router, dependencies=[Depends(require_session_access)])
-app.include_router(chat.router, dependencies=[Depends(require_session_access)])
-app.include_router(reports.router, dependencies=[Depends(require_session_access)])
+app.include_router(chat.router, dependencies=[Depends(require_session_access), Depends(chat_access)])
+app.include_router(reports.router, dependencies=[Depends(require_session_access), Depends(report_generation_access)])
 
-app.include_router(report_projects.router)
+app.include_router(report_projects.router, dependencies=[Depends(report_generation_access)])
 
-app.include_router(report_conversation.router)
+app.include_router(report_conversation.router, dependencies=[Depends(report_generation_access)])
+
+app.include_router(account.router)
+app.include_router(bibliohub.router)
+app.include_router(billing.router)

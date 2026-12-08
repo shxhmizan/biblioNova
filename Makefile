@@ -21,6 +21,7 @@ dev: db-up migrate
 	@trap 'kill 0' EXIT INT TERM; \
 	$(MAKE) backend & \
 	$(MAKE) frontend & \
+	$(MAKE) report-worker & \
 	wait
 
 test:

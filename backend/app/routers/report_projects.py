@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth import Actor, get_actor
+from app.config import settings
 from app.db import get_db
 from app.models import AnalysisResult, AnalysisSession, Report
 from app.reporting import dag, domain, jobs
@@ -44,7 +45,9 @@ def output(project):
         "state": project.state,
         "updated_at": project.updated_at,
         "budget": {
-            "limit_usd": project.budget_micros / 1e6,
+            "limit_usd": project.budget_micros / 1e6
+            if settings.report_spending_limit_enabled
+            else None,
             "spent_usd": project.spent_micros / 1e6,
             "reserved_usd": project.reserved_micros / 1e6,
         },
@@ -176,6 +179,8 @@ def list_projects(
 
 @router.post("", status_code=201)
 def create(body: CreateProject, actor: Actor = Depends(get_actor), db: Session = Depends(get_db)):
+    from app.billing import reserve
+
     jobs.scheduler(db)
     if (
         len(
@@ -189,6 +194,7 @@ def create(body: CreateProject, actor: Actor = Depends(get_actor), db: Session =
     ):
         raise HTTPException(429, "Project limit reached; delete an unused report project")
     p = domain.create_project(db, actor, body)
+    reserve(db, actor, "reports")
     # Preserve the original publication figure data in the revision snapshot.
     result = db.scalar(
         select(AnalysisResult).where(
@@ -259,8 +265,8 @@ def edit(
             not s["id"].startswith(s["chapter"] + ".") for s in outline
         ):
             raise HTTPException(422, "Outline needs unique section IDs matching each chapter")
-        if {s["chapter"] for s in outline} != {"1", "2"}:
-            raise HTTPException(422, "Include Chapters 1 and 2 only")
+        if not {s["chapter"] for s in outline} <= {"1", "2", "3"}:
+            raise HTTPException(422, "Select chapters from Chapters 1–3")
         from app.reporting.autonomy_schemas import validate_dependencies
 
         try:
@@ -604,10 +610,8 @@ def accept_suggestion(
         state = deepcopy(project.state)
         if job.kind == "section":
             section_id = job.payload["section_id"]
-            if not section_id.startswith(("1.", "2.")):
-                raise HTTPException(
-                    422, "Chapter 3 AI suggestions are retired; historical content is preserved"
-                )
+            if not section_id.startswith(("1.", "2.", "3.")):
+                raise HTTPException(422, "Select a section in Chapters 1–3")
             state["sections"][section_id] = {
                 "content": job.result["suggestion"],
                 "needs_review": False,
@@ -720,7 +724,9 @@ def download(
         raise HTTPException(404, "File not found")
     format = file.metadata_json.get("format", "pdf")
     mime = (
-        "application/pdf"
+        "image/png"
+        if format == "png"
+        else "application/pdf"
         if format == "pdf"
         else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     )

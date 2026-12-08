@@ -17,6 +17,8 @@ from tests.test_report_autonomy import agent, drain, start  # noqa: F401
 from tests.test_report_generation import get, project
 
 
+pytestmark = pytest.mark.usefixtures("researcher_access")
+
 def prepare_pair(client, factory):
     p = project(client, factory)
     run = start(client, p)
@@ -36,11 +38,11 @@ def prepare_pair(client, factory):
 
 
 def test_scope_and_dependencies():
-    assert {s["chapter"] for s in default_outline()} == {"1", "2"}
+    assert {s["chapter"] for s in default_outline()} == {"1", "2", "3"}
     with pytest.raises(ValidationError):
-        OutlineItem(id="3.1", chapter="3", title="Methods")
+        OutlineItem(id="4.1", chapter="4", title="Invalid chapter")
     with pytest.raises(ValidationError):
-        Action(action="draft_section", section_id="3.1", summary="Bypass")
+        Action(action="draft_section", section_id="4.1", summary="Invalid chapter")
     with pytest.raises(ValidationError):
         OutlinePlan(
             sections=[
@@ -172,14 +174,16 @@ def test_parallel_fencing_and_independent_results(
         assert sum(name == "SectionContent" for name, _ in agent) == count + 1
 
 
-def test_legacy_access_export_and_generation_block(client, db_session_factory, agent):
+def test_existing_chapter_three_is_preserved_and_generation_is_available(
+    client, db_session_factory, agent
+):
     p = project(client, db_session_factory)
     with db_session_factory() as db:
         row = db.get(ReportProject, p["id"])
         state = deepcopy(row.state)
-        state["outline"].append(
+        state["outline"] = [s for s in state["outline"] if s["id"] != "3.1"] + [
             dict(id="3.1", chapter="3", title="Historical methods", guidance="")
-        )
+        ]
         state["sections"]["3.1"] = {
             "content": {
                 "paragraphs": [
@@ -212,7 +216,7 @@ def test_legacy_access_export_and_generation_block(client, db_session_factory, a
                 "idempotency_key": f"legacy-{kind}-test",
             },
         )
-        assert r.status_code == 422
+        assert r.status_code == 409 and "retired" not in r.text
     r = client.post(
         f"/report-projects/{p['id']}/conversation",
         json={
@@ -222,7 +226,7 @@ def test_legacy_access_export_and_generation_block(client, db_session_factory, a
             "consent": True,
         },
     )
-    assert r.status_code == 422
+    assert r.status_code == 202
 
 
 @pytest.mark.parametrize("capacity", [1, 2])

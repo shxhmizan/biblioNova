@@ -22,12 +22,15 @@ class Settings(BaseSettings):
     report_writer_model: str = "qwen/qwen3-235b-a22b-2507"
     report_literature_model: str = "qwen/qwen3-235b-a22b-2507"
     report_review_model: str = "qwen/qwen3-235b-a22b-2507"
+    report_image_model: str = "openai/gpt-image-2.6-sunburst"
     report_task_concurrency: int = Field(2, ge=1, le=2)
     report_max_concurrency: int = Field(2, ge=1, le=16)
     report_user_concurrency: int = Field(1, ge=1, le=4)
     report_max_input_tokens: int = Field(12000, ge=1000, le=64000)
     report_max_output_tokens: int = Field(2500, ge=256, le=10000)
+    report_plan_max_output_tokens: int = Field(6000, ge=1000, le=10000)
     report_max_cost_usd: float = Field(0.20, gt=0, le=100)
+    report_spending_limit_enabled: bool = True
     report_storage_dir: str = "var/report-storage"
     report_provider_order: str = ""
     report_provider_sort: Literal["latency", "price", "throughput"] = "latency"
@@ -42,6 +45,11 @@ class Settings(BaseSettings):
     report_output_price_per_million: float | None = Field(None, ge=0)
     supabase_url: str = ""
     supabase_publishable_key: str = ""
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+    stripe_researcher_price_id: str = ""
+    stripe_lab_price_id: str = ""
+    billing_app_url: str = "http://localhost:3000"
     # Optional: OpenAlex's "polite pool" gives higher rate limits to requests
     # that identify a contact. Omitted from requests entirely when unset.
     openalex_mailto: str = ""

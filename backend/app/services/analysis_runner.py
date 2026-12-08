@@ -17,7 +17,10 @@ async def run_analysis(session_id: str) -> None:
         db.commit()
 
         event_sink = make_db_event_sink(db, session_id)
-        graph = build_graph(event_sink=event_sink)
+        graph = build_graph(
+            event_sink=event_sink,
+            allowed_agents=session.analysis_features or ["bibliometric_analyst"],
+        )
 
         try:
             final_state = await graph.ainvoke(
@@ -43,6 +46,7 @@ async def run_analysis(session_id: str) -> None:
             db.commit()
             return
 
+        db.query(AnalysisResult).filter(AnalysisResult.session_id == session_id).delete()
         for agent_name, result in final_state.get("results", {}).items():
             db.add(AnalysisResult(session_id=session_id, agent_name=agent_name, result_json=result))
 

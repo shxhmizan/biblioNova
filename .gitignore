@@ -9,6 +9,7 @@ __pycache__/
 # Env
 .env
 .env.local
+docs/private-vouchers*.md
 
 # Node / Next.js
 node_modules/

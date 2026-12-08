@@ -20,7 +20,15 @@ class SavedDiagram(Diagram):
 
 
 def render(spec):
-    diagram = SavedDiagram.model_validate({k: v for k, v in spec.items() if k != "provenance"})
+    if spec.get("image_file_id"):
+        from app.reporting.infographics import png_bytes
+
+        if not spec.get("image_base64"):
+            raise ValueError("Saved infographic bytes are missing; regenerate the export")
+        return png_bytes(spec["image_base64"])
+    diagram = SavedDiagram.model_validate(
+        {k: v for k, v in spec.items() if k in Diagram.model_fields}
+    )
     with plt.rc_context({"text.usetex": False, "font.family": "DejaVu Sans"}):
         labels = [
             textwrap.wrap(textwrap.shorten(label, width=180, placeholder="…"), 56) or [""]

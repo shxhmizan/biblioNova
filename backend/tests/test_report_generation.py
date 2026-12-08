@@ -1,11 +1,13 @@
 """Offline acceptance tests; provider boundaries are mocked, MCP protocol is real."""
 
+import asyncio
 import io
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
 from pypdf import PdfReader
+from sqlalchemy.exc import OperationalError
 
 from app.auth import Actor, get_actor
 from app.main import app
@@ -14,7 +16,72 @@ from app.reporting import domain, exports, jobs, provider
 from app.reporting.mcp import evidence_client
 from app.reporting.models import ReportJob, ReportProject
 
+pytestmark = pytest.mark.usefixtures("researcher_access")
+
 USER = "11111111-1111-4111-8111-111111111111"
+
+
+def test_job_output_keeps_upstream_diagnostics_private_and_labels_validation_failure():
+    row = ReportJob(
+        status="failed",
+        progress="Completed",
+        usage={
+            "cost_micros": 10,
+            "provider_error": {
+                "status": 400,
+                "provider": "test",
+                "message": "private server key",
+                "detail": "private source text",
+            },
+        },
+    )
+    output = jobs.job_out(row)
+    assert output["usage"]["provider_error"] == {"status": 400, "provider": "test"}
+    assert row.usage["provider_error"]["message"] == "private server key"
+    assert output["usage"]["cost_micros"] == 10
+    assert output["progress"] == "Validation failed; saved writing preserved"
+
+
+def test_numeric_checks_ignore_known_citation_ids_but_keep_real_claims():
+    pid = "24aa95e3-5130-4066-a0e7-6287e138225e"
+    source = {"id": pid + ":abstract", "paper_id": pid, "text": "AI can support learning."}
+    evidence = {"papers": [{"id": pid, "evidence_level": "abstract_only"}], "passages": [source]}
+    content = {
+        "paragraphs": [
+            {
+                "text": f"AI can support learning ({pid}).",
+                "kind": "interpretation",
+                "citations": [
+                    {"paper_id": pid, "passage_id": source["id"], "quote": source["text"]}
+                ],
+            }
+        ],
+        "missing_evidence": [],
+    }
+    assert not any(
+        f["code"] == "numerical_claim" for f in domain.validate_content(content, evidence)
+    )
+    content["paragraphs"][0]["text"] += " The improvement was 100%."
+    assert any(f["code"] == "numerical_claim" for f in domain.validate_content(content, evidence))
+
+
+@pytest.mark.asyncio
+async def test_worker_recovers_from_database_poll_failure(monkeypatch):
+    attempts = []
+
+    def claim():
+        attempts.append(True)
+        if len(attempts) == 1:
+            raise OperationalError("queue poll", {}, Exception("connection lost"))
+        return None
+
+    sleep = AsyncMock(side_effect=[None, asyncio.CancelledError()])
+    monkeypatch.setattr(jobs, "claim", claim)
+    monkeypatch.setattr(jobs.asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await jobs.worker()
+    assert len(attempts) == 2
+    assert [call.args for call in sleep.call_args_list] == [(5,), (1,)]
 
 
 def analysis(factory, status="completed"):
@@ -344,19 +411,15 @@ def test_exports_render_references_and_exact_approved_snapshot(client, db_sessio
     assert "Retrieval research" in refs[0] and src["paper_id"] in citations
     content, meta = exports.pdf(state)
     text = "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(content)).pages)
-    assert (
-        "Chapter 2 Literature Review" in text
-        and "Chapter 3" not in text
-        and meta["page_count"] >= 4
-    )
+    assert "CHAPTER TWO" in text and "CHAPTER THREE" in text and meta["page_count"] >= 4
     docx, _ = exports.docx(state)
     import zipfile
 
     with zipfile.ZipFile(io.BytesIO(docx)) as z:
         xml = z.read("word/document.xml").decode()
         assert "TOC" in xml and "Retrieval research" in xml
-        assert "Chapter 1 Introduction" in xml and "Chapter 2 Literature Review" in xml
-        assert "Chapter 3" not in xml
+        assert "CHAPTER ONE" in xml and "CHAPTER TWO" in xml
+        assert "CHAPTER THREE" in xml
     from docx import Document
     from docx.oxml.ns import qn
 
@@ -575,9 +638,8 @@ def test_guest_reports_transfer_only_with_matching_guest_proof(client, db_sessio
         a.user_id = None
         a.guest_token_hash = proof
         db.commit()
-    p = client.post(
-        "/report-projects", json={"analysis_id": aid, "direction": "Guest direction"}
-    ).json()
+    # Seed saved guest work from before feature gating; guests cannot create new reports.
+    p = legacy_guest_project(db_session_factory, aid, proof)
     app.dependency_overrides[get_actor] = lambda: Actor(user_id=USER, guest_hash=proof)
     assert client.get(f"/report-projects/{p['id']}").status_code == 200
     assert client.post(f"/sessions/{aid}/save").status_code == 200
@@ -687,6 +749,11 @@ def test_foreign_ids_rejected_inside_an_owned_project(
         row.user_id = second_user
         db.commit()
     app.dependency_overrides[get_actor] = lambda: Actor(user_id=second_user)
+    from app.models import BillingAccount
+    with db_session_factory() as db:
+        db.add(BillingAccount(owner=f"user:{second_user}", voucher_plan="researcher",
+                              voucher_until=datetime.now(UTC) + timedelta(days=30)))
+        db.commit()
     other = client.post("/report-projects", json={"analysis_id": aid}).json()["id"]
     assert client.get(f"/report-projects/{other}/files/{file_id}").status_code == 404
     assert client.get(f"/report-projects/{other}/evidence/{source['id']}").status_code == 404
@@ -846,7 +913,7 @@ def test_authenticated_user_quota_covers_guest_and_account_projects(client, db_s
         row.guest_token_hash = proof
         db.commit()
     app.dependency_overrides[get_actor] = lambda: Actor(guest_hash=proof)
-    guest = client.post("/report-projects", json={"analysis_id": aid}).json()
+    guest = legacy_guest_project(db_session_factory, aid, proof)
     app.dependency_overrides[get_actor] = lambda: Actor(user_id=USER, guest_hash=proof)
     account = client.post("/report-projects", json={"analysis_id": aid}).json()
     for i, p in enumerate([guest, account]):
@@ -916,3 +983,21 @@ def test_export_discards_unstructured_model_citations_but_retains_dates():
     )
     assert "Smith" not in text and "45" not in text
     assert "(March, 2025)" in text and "(Verified Metadata Author, 2026)" in text
+
+
+def test_export_removes_grouped_internal_passage_markers():
+    paragraph = {
+        "text": "A proposed framework (cbab59d8-aa42-4228-adda-d5374273cd3b:abstract; "
+        "12f73775-e148-40c4-92ce-8fb00fb46263:abstract).",
+        "citations": [],
+    }
+    assert exports.paragraph_text(paragraph, {}) == "A proposed framework."
+
+
+def legacy_guest_project(factory, analysis_id, proof):
+    from app.reporting.schemas import CreateProject
+    with factory() as db:
+        project = domain.create_project(db, Actor(guest_hash=proof),
+                                        CreateProject(analysis_id=analysis_id))
+        db.commit()
+        return {"id": project.id}
