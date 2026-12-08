@@ -4,7 +4,7 @@ New conversational requests use the versioned dependency graph described in [the
 
 # Report Generation
 
-BiblioNova now has two deliberately separate writing workflows. A **Bibliometric Analysis Report** still uses the existing session report editor and reviewed PDF workflow. A **Research Proposal** is an independent project with Chapters 1–2, its own reading collection, approved decisions, suggestions, revisions, jobs and exports. Creating either does not run the analysis graph. Multiple proposals can reference one completed analysis.
+BiblioNova now has two deliberately separate writing workflows. A **Bibliometric Analysis Report** still uses the existing session report editor and reviewed PDF workflow. A **Research Proposal** is an independent project with Chapters 1–3, its own reading collection, approved decisions, suggestions, revisions, jobs and exports. Creating either does not run the analysis graph. Multiple proposals can reference one completed analysis.
 
 ## Workflow and architecture
 
@@ -50,7 +50,7 @@ PDF requests are bounded before multipart parsing. Files require both PDF MIME a
 
 Citation checks verify approved paper IDs, passage IDs, exact supporting quotes and the actual excerpt supplied to generation. Numerical and completed-work patterns produce review findings. Identity and quote validity do not establish semantic support. Objectives, scope, methodology, interpretation, comparisons and candidate gaps need academic review; advisory model checks do not guarantee truth. Metadata-only literature cannot establish methods/findings, and abstracts support only what they explicitly say. No experiments, results, participants, signatures or academic approvals are invented.
 
-References are rendered from stored metadata using citeproc-py and a bundled author-date CSL style. The reference list includes sources actually cited; the comparison table covers the selected collection. Missing metadata remains missing. The style is configurable in code and does not claim official APA or university certification.
+New references are rendered from stored metadata using citeproc-py and the bundled standard APA 7 CSL style; older saved exports retain their previous style. The reference list includes sources actually cited; the comparison table covers the selected collection. Missing metadata remains missing. Formatting tests cover author initials, two-author ampersands, three-author et al., journal/volume italics, DOI URLs, citation placement and hanging indents. Missing source metadata still needs review; the reference layout is not an institutional certification.
 
 ## Models, budgets and environment
 
@@ -89,7 +89,7 @@ make dev
 make report-worker
 ```
 
-If using hosted Supabase, `make backend` and `make frontend` avoid an unnecessary local Docker database. Use the same `DATABASE_URL` for migrations, API and workers. `make dev` does not implicitly start the separate report worker.
+If using hosted Supabase, `make backend`, `make frontend`, and `make report-worker` avoid an unnecessary local Docker database. Use the same `DATABASE_URL` for migrations, API and workers. `make dev` starts the API, frontend and report worker together after its local database/migration prerequisites.
 
 The scheduler singleton serializes job admission and claims. Per-owner and global concurrency are enforced across worker processes. Jobs have persisted progress, available-at backoff, bounded attempts, cancellation flags, expiring leases and fencing tokens. Heartbeats renew leases; an old worker cannot publish into a new lease. Non-paid interrupted jobs can be reclaimed up to three attempts. Paid stages with uncertain execution require explicit retry; 429 responses use bounded backoff. Cancellation closes supported async operations and kills parsing/rendering processes, but cannot undo a provider charge. Planning, review, edits and exports are serialized. Two independent new sections may share one immutable plan snapshot and run together; revision changes from authenticated edits fence both results. Only successful sibling saves advance their shared revision fence.
 
@@ -156,3 +156,55 @@ DATABASE_URL='postgresql+psycopg://biblioagent:biblioagent@127.0.0.1:5433/biblio
 That starts normal processing, including paid stages explicitly requested through the application. It was started and its running process was verified during final validation. Use a different database URL if you subsequently move the API to another database; run the migration there before starting the worker. Do not apply it to a production database without the appropriate authorization and rollout.
 
 Browser recovery drafts are cleared on sign-out/account changes and when their project is deleted. Sign-out asks users with unsaved report edits to confirm discarding that local recovery text; server-saved drafts remain in the account. This prevents recovery text from being exposed to a later account using the same browser. Existing Google/email authentication and sign-out confirmation remain intact.
+
+### Draft-first pipeline and methodology
+
+New conversational runs use `draft-first.v1`: select a small relevant source set,
+retrieve owned evidence, generate the brief/outline/methodology in one structured
+call, cache verbatim excerpts from each four-source batch once and reuse them across independent
+sections. Writers perform the literature synthesis directly from the supplied passages;
+there is no paid intermediary rewriting of quotations. The existing queue runs at most two writers concurrently and publishes
+previews and saved sections before review/export completes. One complete-draft AI
+review identifies paragraph indices; corrections replace only those paragraphs.
+Subsequent checks are deterministic citation checks, not another paid semantic
+review. Existing saved runs retain their original workflow.
+
+The methodology recommendation includes its rationale, alternatives, data
+collection, analysis, evaluation and limitations. It appears in the workspace
+and in a proposed-methodology appendix in PDF/DOCX. It is a recommendation, not
+completed research. Users can request changes in the conversation.
+
+After drafting/review, the infographic agent calls OpenRouter's Images API with
+`REPORT_IMAGE_MODEL` (default `openai/gpt-image-2.6-sunburst`), high quality, one
+portrait PNG. This selection prioritizes detailed, text-heavy layouts; it is not
+an independent claim that one model is universally best. Current capabilities
+and pricing are checked before the paid call. There is no silent model fallback
+or automatic image retry after uncertain billing. A failed image stage preserves
+saved writing. Image calls use the same reservation/settlement accounting.
+
+PNG bytes live in private report storage with an owned `ReportFile` record. The
+browser fetches them with authentication. Exports resolve only images belonging
+to that report into a transient renderer snapshot; the actual PNG is embedded
+in Word/PDF rather than linked to an expiring provider URL. Historical diagrams
+retain their deterministic renderer. Generated image labels require human review.
+`REPORT_PLAN_MAX_OUTPUT_TOKENS=6000` bounds the combined planning response.
+
+
+### Chapter-by-chapter generation and the reference thesis layout
+
+The generator lets users choose Chapter 1 Introduction, Chapter 2 Literature Review,
+Chapter 3 Methodology, or all chapters. It uses the attached analysis and owned
+uploaded source passages. An explicit `chapters` array fixes server-side generation
+scope; existing writing in other chapters is preserved. Chapter 3 contains substantive
+methodology prose and source-linked citations, with the methodology infographic
+anchored in Chapter 3. Its recommendation no longer appears as a separate appendix
+in new reports. Empirical procedures remain proposed until real results are supplied.
+
+`refined-thesis-v1` follows the supplied `[REFINED] CHAP 1-3.pdf` layout: US Letter,
+12-point serif body text, 1.5 spacing, justified paragraphs, approximately 40 mm left,
+25 mm right and 30 mm top/bottom margins, centered uppercase chapter headings,
+numbered subsections, Roman preliminary pages and Arabic body pages starting at 1.
+Word uses Times New Roman; PDF uses the corresponding built-in Times family.
+APA 7 governs citations and references, while the supplied thesis governs page layout.
+The original reference's declarations, approvals, signatures and personal details are
+not generated. Existing files and original user reports are not migrated in place.

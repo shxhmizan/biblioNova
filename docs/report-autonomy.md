@@ -14,9 +14,17 @@ Allowed capabilities include inspecting saved analysis, searching the corpus, re
 
 `ReportRun` persists the instruction, edit scope, consent, permissions, observations, source IDs, completed/reviewed sections and action counters. `ReportMessage` has monotonic project-local sequence numbers; `ReportQuestion` persists stable IDs, run/revision, answer state and resolved decisions. Migration `d9e0f1a2b345` adds these tables with RLS enabled; it does not rewrite old project JSON or human approvals.
 
-The coordinator is bounded to 80 actions, 20 MCP invocations, two external searches, two clarification questions, one advisory correction round and one automatic recovery after deterministic output rejection. Repeated identical unproductive actions pause the run. Provider JSON recovery remains bounded to two attempts per call. Each action can make at most two model calls, and reserves for all four potential schema attempts before starting. Errors retain completed writing and usage records. Browser disconnects do not cancel work.
+The coordinator is bounded to 80 actions, two external searches, two clarification questions, one advisory correction round and one automatic recovery after deterministic output rejection. Repeated identical unproductive actions pause the run. Provider JSON recovery remains bounded to two attempts per call. Each action can make at most two model calls, and reserves for all four potential schema attempts before starting. Errors retain completed writing and usage records. Browser disconnects do not cancel work.
 
 ## Decisions and review
+
+New runs use the draft-first pipeline described in [report-generation.md](report-generation.md#draft-first-pipeline-and-methodology).
+It combines planning, reuses a shared evidence matrix, runs two independent writers,
+and performs one complete-draft AI review with paragraph-specific corrections.
+Older saved runs retain their previous section-review workflow. Proposed methodology
+recommendations appear in the workspace and export appendix; the infographic agent
+stores an owned PNG and embeds it in the report. Historical static diagrams retain
+their original renderer.
 
 Autonomous mode is explicitly recorded in project state. Historical `approvals` remain human-only. `delegation` records the authenticated user's grant of routine decision authority, provider consent and external-search permission. A technically selected evidence manifest uses the existing evidence infrastructure without inserting any approval record.
 
@@ -28,7 +36,11 @@ A new instruction supersedes the old run and cancels its pending work. Running r
 
 Questions appear only for consequential missing information or conflicts; ordinary source, objective and outline choices are delegated. Requests for actual Results and Discussion without actual results prompt for results or a future-study proposal. Optional preferences can use **Choose for me**, recorded as an agent default rather than human approval. Dismissing the inline question leaves the question pending. Duplicate answers are idempotent; conflicting or stale answers are rejected. Explicit resume can reissue a stale question against the current revision.
 
-Stop prevents subsequent paid steps and late writes. Completed work remains saved. Resume refreshes current model capability/pricing data, rebases on the saved revision and creates a new checkpoint key. A provider timeout can have uncertain billing; the held reservation is conservatively charged and explicit resume is required. Budget exhaustion is `budget_wait`, never an automatic more-expensive fallback. The Details panel can adjust the report limit within the administrator's configured maximum. If already at that maximum, export partial work, reduce the requested scope, or have the administrator explicitly change the maximum.
+Stop prevents subsequent paid steps and late writes. Completed work remains saved. Resume refreshes current model capability/pricing data, rebases on the saved revision and creates a new checkpoint key. A provider timeout can have uncertain billing; the held reservation is conservatively charged and explicit resume is required. With spending limits enabled, budget exhaustion is `budget_wait`, and Details can adjust the report limit within the configured maximum.
+
+`REPORT_SPENDING_LIMIT_ENABLED=false` disables dollar-budget enforcement for existing and new reports. The UI shows **No spending limit**; reservations and actual or estimated charges are still recorded. The local development environment uses this mode at the user's request. Other installations default to enforcing the report budget. Restart the report worker after changing this setting. Provider account credit, rate limits, token bounds, cancellation, authorization and the run's action/recovery guards still apply. The standalone paid smoke-test CLI always enforces its explicit test budget.
+
+The fixed 20-evidence-tool cutoff has been removed. After two consecutive metadata searches without retrieved passages, the workflow reads selected-source passages through `search_evidence`. If that also yields no passages, it asks for sources or a covered direction rather than repeatedly rephrasing the same search.
 
 ## Evidence, templates and figures
 
@@ -38,9 +50,9 @@ Abstract-only corpora are supported. Missing full-text details remain limitation
 
 Optional example PDFs are parsed by bounded background jobs using the existing isolated parser. Only heading candidates and physical page indices are passed as untrusted structural input. They are stored in `template_source`, separately from citation evidence. Prose, identities, declarations, signatures and results are not copied into proposals. An initial run can wait for an attached example to finish parsing without asking the user for another approval. OCR remains unavailable; unreadable examples fail clearly.
 
-New generation supports Chapter 1 Introduction and Chapter 2 Literature Review only, with topic-specific subsection titles. Historical Chapter 3 content remains viewable and exportable; no new Chapter 3 AI work is admitted. Rendering remains versioned UiTM-style A4, with author-date CSL references. Structure, citation style and rendering are separate concepts. Exact IEEE formatting is unavailable and the assistant discloses this; numbered references alone would not establish IEEE compliance.
+New generation supports Chapter 1 Introduction, Chapter 2 Literature Review and Chapter 3 Methodology, with user-selected chapter scope. Previously written chapters remain preserved when another chapter is generated. New exports use the reference thesis layout and standard APA 7 CSL references; historical export versions remain readable. Structure, citation style and rendering are separate concepts. Exact IEEE formatting is unavailable and the assistant discloses this; numbered references alone would not establish IEEE compliance.
 
-Figures are constrained plain-text diagram specifications (2–8 sequential nodes), rendered by trusted Matplotlib code with the noninteractive Agg backend. Captions identify proposed methodology/architecture and retain the run/brief provenance. No generated code executes. Existing publication charts still use saved analysis data. Diagrams, comparison tables, page numbers and TOC fields are included in deterministic exports. Word may require refreshing fields after subsequent edits.
+Historical/static figures are constrained plain-text diagram specifications (2–8 sequential nodes), rendered by trusted Matplotlib code with the noninteractive Agg backend. New draft-first methodology infographics use the configured OpenRouter image agent and private PNG storage. Captions identify proposed methodology/architecture and retain the run/brief provenance. No generated code executes. Existing publication charts still use saved analysis data. Diagrams, comparison tables, page numbers and TOC fields are included in deterministic exports. Word may require refreshing fields after subsequent edits.
 
 ## Scopus parser correction
 
@@ -171,12 +183,12 @@ section pair occupies one owner workflow slot and at most two global request slo
 No setting was increased. A global limit of one serializes the same pair safely.
 The worker's durable queue dispatches requests, rather than an in-memory fan-out.
 
-Review remains section-specific to keep cited passages with each finding. Automatic
+In older saved runs, review remains section-specific to keep cited passages with each finding. Automatic
 corrections require findings and remain bounded. The final section review also checks
 both chapters against the brief, outline and bounded first/last paragraph excerpts.
 This is an advisory consistency check, not full-text academic certification. Batching
-reviews was deferred to preserve this evidence context while measuring scheduling
-separately. Missing full text still requires existing PDF ingestion; MCP content access
+reviews was previously deferred while measuring scheduling separately. New draft-first
+runs now use one complete-draft review with supplied citation passages. Missing full text still requires existing PDF ingestion; MCP content access
 can return abstracts and does not guarantee full text. Evidence remains project-owned
 and source/content-version linked.
 
