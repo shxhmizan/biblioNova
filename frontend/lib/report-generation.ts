@@ -53,7 +53,7 @@ export type Project = {
   analysis_id: string;
   revision: number;
   updated_at: string;
-  budget: { limit_usd: number; spent_usd: number; reserved_usd: number };
+  budget: { limit_usd: number | null; spent_usd: number; reserved_usd: number };
   state: {
     mode?: "autonomous" | "guided";
     approved_evidence?: { papers: Paper[]; passages: Passage[] };
@@ -67,11 +67,23 @@ export type Project = {
     ai_generated_draft?: boolean;
     user_review?: { reviewed_revision: number };
     decisions?: { category: string; value: unknown; reason: string }[];
+    methodology?: {
+      recommended_method: string;
+      rationale: string;
+      alternatives: string[];
+      steps: string[];
+      data_collection: string;
+      analysis: string;
+      evaluation: string;
+      limitations: string[];
+    };
     diagrams?: {
       title: string;
       nodes: string[];
       caption: string;
       section_id: string;
+      image_file_id?: string;
+      image_model?: string;
     }[];
     chapter_titles?: Record<string, string>;
     section_findings?: Record<string, string[]>;
@@ -156,6 +168,15 @@ export async function reportRequest<T>(
     );
   }
   return response.json();
+}
+
+export async function reportFileBlob(projectId: string, fileId: string) {
+  const response = await fetch(
+    `${API_BASE_URL}/report-projects/${projectId}/files/${fileId}`,
+    { headers: await authHeaders() },
+  );
+  if (!response.ok) throw new Error("The saved image could not be loaded.");
+  return response.blob();
 }
 
 export async function downloadReport(projectId: string, fileId: string) {

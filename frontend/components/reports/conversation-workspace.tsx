@@ -1,4 +1,6 @@
 "use client";
+import { usePlanAccess } from "@/lib/use-plan-access";
+import { FeatureLock } from "@/components/billing/feature-lock";
 import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -22,6 +24,7 @@ import {
   reportRequest,
   streamReport,
   downloadReport,
+  reportFileBlob,
   type Project,
   type Conversation,
   type Passage,
@@ -33,12 +36,35 @@ import type { ReportPreview } from "@/lib/report-stream";
 const input =
   "w-full rounded-xl border border-border bg-background p-3 text-sm";
 const requests = [
-  "Create Chapters 1 and 2 from this analysis. Choose relevant papers and explain evidence gaps.",
+  "Create Chapters 1, 2 and 3 from my uploaded analysis. Choose relevant papers and explain evidence gaps.",
   "Make Chapter 2 more critical.",
-  "Add an evidence-supported conceptual figure in Chapter 1 or 2.",
+  "Write Chapter 3 methodology with citations and a methodology infographic.",
 ];
 
+function MethodologyImage({ projectId, fileId, title }: {
+  projectId: string; fileId: string; title: string;
+}) {
+  const [url, setUrl] = React.useState("");
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => {
+    let active = true;
+    let objectUrl = "";
+    reportFileBlob(projectId, fileId).then((blob) => {
+      if (!active) return;
+      objectUrl = URL.createObjectURL(blob);
+      setUrl(objectUrl);
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [projectId, fileId]);
+  if (failed) return <p role="alert" className="text-sm">The infographic could not be loaded. Reopen this report to retry.</p>;
+  if (!url) return <p role="status" className="text-sm">Loading methodology infographic…</p>;
+  // Private authenticated blob URLs cannot use the remote image optimizer.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={url} alt={title + ". Proposed research design; see the methodology steps below."} className="mx-auto h-auto w-full max-w-xl" />;
+}
+
 export default function ConversationWorkspace() {
+  const access = usePlanAccess();
   const { id } = useParams<{ id: string }>();
   const [project, setProject] = React.useState<Project | null>(null);
   const [conversation, setConversation] = React.useState<Conversation>({
@@ -48,6 +74,7 @@ export default function ConversationWorkspace() {
     next_after: 0,
   });
   const [text, setText] = React.useState("");
+  const [chapterChoice, setChapterChoice] = React.useState("1");
   const [consent, setConsent] = React.useState(false);
   const [external, setExternal] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -148,9 +175,9 @@ export default function ConversationWorkspace() {
       setBusy(false);
     }
   }
-  async function send() {
-    const reply = conversation.question ? answer : text;
-    if (!project || !reply.trim()) return;
+  async function send(requestText = text, chapters?: string[]) {
+    const reply = conversation.question ? answer : requestText;
+    if (!project || !reply.trim() || !access.has("reports")) return;
     if (dirty) {
       setError("Save your manual edits before sending another request.");
       return;
@@ -178,9 +205,10 @@ export default function ConversationWorkspace() {
       setUndoRevision(project.revision);
       await reportRequest(`/${id}/conversation`, "POST", {
         revision: project.revision,
-        text,
+        text: requestText,
+        ...(chapters ? { chapters } : {}),
         request_key: key.current,
-        focus_section: section,
+        ...(chapters ? {} : { focus_section: section }),
         consent,
         external_search: external,
       });
@@ -273,7 +301,7 @@ export default function ConversationWorkspace() {
           Math.floor(((running ? checkedAt : new Date(run.updated_at || run.created_at).getTime()) - new Date(run.created_at).getTime()) / 1000),
         )
       : null;
-  const supportedOutline = project.state.outline.filter((item) => ["1", "2"].includes(item.chapter));
+  const supportedOutline = project.state.outline.filter((item) => ["1", "2", "3"].includes(item.chapter));
   const written = supportedOutline.filter((item) =>
     project.state.sections[item.id]?.content.paragraphs.some((p) =>
       p.text.trim(),
@@ -468,6 +496,7 @@ export default function ConversationWorkspace() {
               ))}
             </div>
           )}
+          {access.ready && !access.has("reports") && <FeatureLock title="Upgrade to continue generating this report" />}
           <form
             className="mx-auto max-h-[52%] w-full max-w-3xl shrink-0 space-y-3 overflow-y-auto rounded-3xl border border-border bg-card p-4 shadow-sm"
             onSubmit={(e) => {
@@ -477,8 +506,28 @@ export default function ConversationWorkspace() {
           >
             <div className="flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
               <span className="truncate" title={project.state.analysis_name}>Based on {project.state.analysis_name}</span>
-              <span className="shrink-0">Chapters 1–2</span>
+              <span className="shrink-0">Chapters 1–3</span>
             </div>
+            {!pending && (
+              <div className="space-y-2 rounded-xl bg-muted/50 p-3">
+                <label htmlFor="report-chapter" className="block text-xs font-medium">Generate from uploaded data and attached sources</label>
+                <div className="flex flex-wrap gap-2">
+                  <select id="report-chapter" value={chapterChoice} onChange={(e) => setChapterChoice(e.target.value)} disabled={busy || running} className="min-w-0 flex-1 rounded-lg border bg-background p-2 text-sm">
+                    <option value="1">Chapter 1 — Introduction</option>
+                    <option value="2">Chapter 2 — Literature Review</option>
+                    <option value="3">Chapter 3 — Methodology</option>
+                    <option value="all">All chapters (1–3)</option>
+                  </select>
+                  <Button type="button" disabled={busy || running || dirty || !consent} onClick={() => {
+                    key.current = null;
+                    const chapters = chapterChoice === "all" ? ["1", "2", "3"] : [chapterChoice];
+                    const request = `Generate ${chapterChoice === "all" ? "Chapters 1, 2 and 3" : `Chapter ${chapterChoice}`} using my uploaded analysis and attached sources. Write substantive professional research prose with APA 7 citations. ${chapters.includes("3") ? "Explain and justify the methodology, procedures, data collection, analysis and evaluation, with a methodology infographic in Chapter 3." : ""} Preserve writing in other chapters. ${text.trim()}`;
+                    void send(request, chapters);
+                  }}>Generate</Button>
+                </div>
+                <p className="text-[11px] text-muted-foreground">APA 7 citations · Reference thesis layout · Generate and review one chapter at a time. Your message can add specific instructions.</p>
+              </div>
+            )}
             {pending && (
               <fieldset className="space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-3">
                 <legend className="px-1 text-sm font-medium">
@@ -562,7 +611,7 @@ export default function ConversationWorkspace() {
                   onChange={(e) => setConsent(e.target.checked)}
                 />
                 Allow selected content to be sent to the configured AI provider
-                for this report, within its spending limit.
+                for this report. API usage is billed by the provider.
               </label>
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -571,12 +620,13 @@ export default function ConversationWorkspace() {
               </span>
               <Button
                 disabled={
-                  busy ||
+                  !access.has("reports") || busy ||
                   !(pending ? answer : text).trim() ||
                   dirty ||
                   (!conversation.run && !consent)
                 }
                 type="submit"
+                aria-disabled={!access.has("reports")}
                 className="size-9 rounded-full p-0"
                 aria-label={pending ? "Send answer" : "Send request"}
               >
@@ -599,7 +649,7 @@ export default function ConversationWorkspace() {
           <section className="rounded-3xl border border-border/70 bg-muted/35 p-5" aria-label="Report outputs">
             <div className="mb-4 flex items-center justify-between"><h2 className="text-sm font-medium">Outputs</h2><FileText className="size-4 text-muted-foreground" /></div>
             <button type="button" onClick={() => openDraft()} className="w-full rounded-2xl border bg-background p-4 text-left transition-colors hover:border-primary/40">
-              <div className="flex items-center gap-3"><FileText className="size-5 shrink-0 text-primary" /><div><p className="text-sm font-medium">Research proposal</p><p className="mt-1 text-xs text-muted-foreground">Chapters 1–2 · {written} of {supportedOutline.length} sections</p></div></div>
+              <div className="flex items-center gap-3"><FileText className="size-5 shrink-0 text-primary" /><div><p className="text-sm font-medium">Research proposal</p><p className="mt-1 text-xs text-muted-foreground">Chapters 1–3 · {written} of {supportedOutline.length} sections</p></div></div>
               <span className="mt-4 block text-xs font-medium text-primary">Open draft →</span>
             </button>
             {written > 0 && <div className="mt-3 space-y-1">{project.state.outline.filter((item) => project.state.sections[item.id]).map((item) => <button key={item.id} type="button" disabled={dirty} onClick={() => openDraft(item.id)} className="block w-full truncate rounded-lg px-2 py-2 text-left text-xs text-muted-foreground hover:bg-background hover:text-foreground">{item.id} {item.title}</button>)}</div>}
@@ -649,8 +699,7 @@ export default function ConversationWorkspace() {
 
           <p className="text-sm">
             Spent ${project.budget.spent_usd.toFixed(5)} · Reserved $
-            {project.budget.reserved_usd.toFixed(5)} · Limit $
-            {project.budget.limit_usd.toFixed(2)}. Provider estimates and
+            {project.budget.reserved_usd.toFixed(5)} · {project.budget.limit_usd === null ? "No spending limit" : `Limit $${project.budget.limit_usd.toFixed(2)}`}. Provider estimates and
             reported charges are retained in the job history.
           </p>
           <label className="flex gap-2 text-sm">
@@ -662,6 +711,7 @@ export default function ConversationWorkspace() {
             Allow additional public-source searches for the next request
           </label>
           <div className="flex flex-wrap items-center gap-2">
+            {project.budget.limit_usd !== null && <>
             <label className="text-sm">
               Report spending limit (USD)
               <input
@@ -688,6 +738,7 @@ export default function ConversationWorkspace() {
             >
               Save budget
             </Button>
+            </>}
             <Button
               variant="outline"
               disabled={busy || running || dirty}
@@ -739,7 +790,7 @@ export default function ConversationWorkspace() {
         </aside>
       </div>
       <dialog ref={draftDialog} aria-label="Research proposal draft" className="fixed inset-0 m-auto max-h-[90dvh] w-[min(1100px,calc(100vw-2rem))] max-w-none overflow-y-auto rounded-3xl border bg-background p-0 text-foreground shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-sm" onCancel={(event) => { if (dirty) event.preventDefault(); }} onClose={() => { if (!dirty) setEditing(false); }}>
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b bg-background/95 px-5 py-3 backdrop-blur"><div><h2 className="text-sm font-semibold">Research proposal</h2><p className="mt-1 text-xs text-muted-foreground">{dirty ? "Save your edits before closing" : `Saved revision ${project.revision} · Chapters 1–2`}</p></div><Button variant="ghost" size="icon" aria-label="Close report draft" disabled={dirty} onClick={() => draftDialog.current?.close()}><X className="size-4" /></Button></div>
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b bg-background/95 px-5 py-3 backdrop-blur"><div><h2 className="text-sm font-semibold">Research proposal</h2><p className="mt-1 text-xs text-muted-foreground">{dirty ? "Save your edits before closing" : `Saved revision ${project.revision} · Chapters 1–3`}</p></div><Button variant="ghost" size="icon" aria-label="Close report draft" disabled={dirty} onClick={() => draftDialog.current?.close()}><X className="size-4" /></Button></div>
         <section className="surface-raised min-w-0 rounded-2xl border">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
             <span className="flex items-center gap-2 text-sm font-medium">
@@ -804,15 +855,30 @@ export default function ConversationWorkspace() {
           <div className="min-h-96 p-5 md:p-8">
             <h2 className="mb-5 text-xl font-semibold">
               {project.state.outline.find((s) => s.id === section)?.title ||
-                "Research draft · Chapters 1–2"}
+                "Research draft · Chapters 1–3"}
             </h2>
             <p className="mb-4 text-xs text-muted-foreground">
-              {section.startsWith("3.") ? "Legacy Chapter 3 — preserved historical content. New AI generation supports Chapters 1 and 2 only." :
-                project.state.sections[section]?.review_status === "reviewed" ? "Draft — advisory review completed" : project.state.sections[section]?.review_status === "needs_revision" ? "Draft — revision requested" : "Draft — not yet reviewed"}
+              {project.state.sections[section]?.review_status === "reviewed" ? "Draft — advisory review completed" : project.state.sections[section]?.review_status === "needs_revision" ? "Draft — revision requested" : "Draft — not yet reviewed"}
             </p>
             {project.state.section_findings?.[section]?.map((finding, index) => (
               <p key={index} className="mb-3 rounded-lg bg-amber-500/10 p-3 text-xs">Review finding: {finding}</p>
             ))}
+            {project.state.methodology && (
+              <details className="mb-5 rounded-xl border p-4" open>
+                <summary className="cursor-pointer text-sm font-semibold">Suggested methodology · proposed</summary>
+                <div className="mt-3 space-y-3 text-sm leading-6">
+                  <p className="font-medium">{project.state.methodology.recommended_method}</p>
+                  <p>{project.state.methodology.rationale}</p>
+                  <p><strong>Data collection:</strong> {project.state.methodology.data_collection}</p>
+                  <p><strong>Analysis:</strong> {project.state.methodology.analysis}</p>
+                  <p><strong>Evaluation:</strong> {project.state.methodology.evaluation}</p>
+                  <ol className="list-decimal space-y-1 pl-5">{project.state.methodology.steps.map((step, i) => <li key={i}>{step}</li>)}</ol>
+                  <p><strong>Alternatives:</strong> {project.state.methodology.alternatives.join("; ")}</p>
+                  <p><strong>Limitations:</strong> {project.state.methodology.limitations.join("; ")}</p>
+                  <p className="text-xs text-muted-foreground">Review this recommendation before conducting research. Ask in the conversation to change the method.</p>
+                </div>
+              </details>
+            )}
             {editing ? (
               <SectionEditor
                 key={section}
@@ -881,6 +947,7 @@ export default function ConversationWorkspace() {
                   <figcaption className="mb-3 text-sm font-medium">
                     {d.title} · proposed
                   </figcaption>
+                  {d.image_file_id && <MethodologyImage key={d.image_file_id} projectId={id} fileId={d.image_file_id} title={d.title} />}
                   <div className="flex flex-col items-center gap-2">
                     {d.nodes.map((n, i) => (
                       <React.Fragment key={i}>
@@ -917,7 +984,7 @@ export default function ConversationWorkspace() {
                 key={format}
                 variant="outline"
                 disabled={
-                  busy ||
+                  !access.has("reports") || busy ||
                   running ||
                   dirty ||
                   !Object.keys(project.state.sections).length

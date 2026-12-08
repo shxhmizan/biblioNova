@@ -2,16 +2,17 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Compass, TrendingUp, FilePlus2, FileText, History, Info } from "lucide-react";
+import { Users, TrendingUp, FilePlus2, FileText, History, CreditCard, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AccountButton } from "@/components/auth/guest-banner";
 
 const NAV_ITEMS = [
   { href: "/trending", label: "Trending", icon: TrendingUp },
-  { href: "/discover", label: "Discover", icon: Compass },
+  { href: "/bibliohub", label: "BiblioHub", icon: Users },
   { href: "/analyze", label: "Analyze", icon: FilePlus2 },
   { href: "/sessions", label: "Sessions", icon: History },
   { href: "/reports", label: "Report Generation", icon: FileText },
+  { href: "/settings", label: "Plan & settings", icon: CreditCard },
   { href: "/about", label: "About", icon: Info },
 ];
 

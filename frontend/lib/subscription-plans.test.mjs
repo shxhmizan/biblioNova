@@ -7,12 +7,15 @@ import ts from "typescript";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const require = createRequire(import.meta.url);
+const planContext = { exports: {} };
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL("./plans.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, planContext);
 const source = ts.transpileModule(readFileSync(new URL("../components/landing/subscription-plans.tsx", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
 
-test("three plan previews select details without inventing prices or starting checkout", () => {
+test("three priced plans select details and link to authenticated plan management", () => {
   const values = [];
   let cursor = 0;
   const context = { exports: {}, require: id => {
+    if (id === "@/lib/plans") return planContext.exports;
     if (id === "react") return {
       useState: initial => { const index = cursor++; if (!(index in values)) values[index] = initial; return [values[index], value => { values[index] = value; }]; },
       useRef: () => ({ current: null }), useLayoutEffect() {},
@@ -32,7 +35,7 @@ test("three plan previews select details without inventing prices or starting ch
   assert.equal(button(2).props["aria-pressed"], true);
   assert.equal(button(1).props["aria-pressed"], false);
   let html = renderToStaticMarkup(render());
-  assert.match(html, /Group features and final inclusions are still being defined/);
+  assert.match(html, /Shared workspaces, team seats and institutional administration are not included/);
   cards()[0].props.onMouseEnter();
   assert.equal(cards()[0].props["data-highlighted"], true);
   assert.equal(button(2).props["aria-pressed"], true, "hover must not change the selected plan");
@@ -43,10 +46,22 @@ test("three plan previews select details without inventing prices or starting ch
   assert.equal(cards()[2].props["data-highlighted"], true);
   button(0).props.onClick();
   html = renderToStaticMarkup(render());
-  assert.match(html, /independent exploration/);
-  assert.equal((html.match(/Pricing to be announced/g) || []).length, 3);
-  assert.doesNotMatch(html, /checkout|Buy now|RM\s*\d|\$\d/);
+  assert.match(html, /Start free with basic bibliometric analysis/);
+  assert.match(html, /RM29/);
+  assert.match(html, /RM99/);
+  assert.match(html, /3 analysis runs/);
+  assert.match(html, /100 analysis runs/);
+  assert.match(html, /href="\/settings"/);
+  assert.doesNotMatch(html, /Pricing to be announced|Coming soon/);
   assert.match(html, /Find your fit/);
+  assert.match(html, /Get Explorer/);
+  assert.match(html, /Get Researcher/);
+  assert.match(html, /Get Lab/);
+  assert.match(html, /href="\/settings\?plan=researcher#billing"/);
+  assert.match(html, /href="\/settings\?plan=lab#billing"/);
+  assert.match(html, /href="\/analyze"/);
+  assert.match(html, /Report generation locked/);
+  assert.match(html, /analysis runs \/ week/);
   assert.match(html, /<details/);
   assert.match(html, /scope="col">Lab/);
   const properties = new Map();
@@ -76,7 +91,8 @@ test("plan morph follows card bounds, updates on resize, and honours reduced mot
   const context = { exports: {}, window: { matchMedia: () => media },
     ResizeObserver: class { constructor(callback) { resize = callback; } observe() {} disconnect() {} },
     require: id => {
-      if (id === "react") return { useState: initial => [initial, () => {}], useRef: () => ({ current: refs++ === 0 ? grid : false }), useLayoutEffect: effect => { cleanups.push(effect()); } };
+      if (id === "@/lib/plans") return planContext.exports;
+    if (id === "react") return { useState: initial => [initial, () => {}], useRef: () => ({ current: refs++ === 0 ? grid : false }), useLayoutEffect: effect => { cleanups.push(effect()); } };
       if (id === "gsap") return { gsap: { registerPlugin() {}, matchMedia: () => ({ add: (_query, callback) => callback(), revert: () => { reverted = true; } }), fromTo: (element, from, to) => entrances.push({ element, from, to }), to: (element, options) => calls.push({ element, options }), killTweensOf: elements => { killed = elements; } } };
       if (id === "gsap/ScrollTrigger") return { ScrollTrigger: {} };
       if (id.endsWith(".module.css")) return { default: {} };

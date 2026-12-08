@@ -21,12 +21,14 @@ export function LandingHeader() {
       const top = header!.getBoundingClientRect().bottom;
       let visibleArea = 0;
       let tone = "dark";
+      let overHero = false;
       for (const section of sections) {
         const bounds = section.getBoundingClientRect();
         const visible = Math.max(0, Math.min(bounds.bottom, window.innerHeight) - Math.max(bounds.top, top));
-        if (visible > visibleArea) { visibleArea = visible; tone = section.dataset.navTone || "dark"; }
+        if (visible > visibleArea) { visibleArea = visible; tone = section.dataset.navTone || "dark"; overHero = section.dataset.hero !== undefined; }
       }
       header!.dataset.tone = tone;
+      header!.dataset.overHero = String(overHero);
     }
     function schedule() { if (frame === null) frame = requestAnimationFrame(updateTone); }
     function outside(event: PointerEvent) { if (event.target instanceof Node && !headerRef.current?.contains(event.target)) closeMenus(); }
@@ -49,7 +51,7 @@ export function LandingHeader() {
     };
   }, []);
 
-  return <header ref={headerRef} className={styles.header} data-landing-header data-tone="dark" onKeyDown={event => { if (event.key === "Escape") { const openMenu = headerRef.current?.querySelector("details[open]"); closeMenus(); openMenu?.querySelector("summary")?.focus(); } }}>
+  return <header ref={headerRef} className={styles.header} data-landing-header data-tone="dark" data-over-hero="true" onKeyDown={event => { if (event.key === "Escape") { const openMenu = headerRef.current?.querySelector("details[open]"); closeMenus(); openMenu?.querySelector("summary")?.focus(); } }}>
     <Link href="/" aria-label="BiblioNova home" className={styles.brand} onClick={closeMenus}><BrandLogo compact /><span>BiblioNova</span></Link>
     <nav className={styles.desktopNav} aria-label="Main navigation">
       <details className={styles.navMenu}>

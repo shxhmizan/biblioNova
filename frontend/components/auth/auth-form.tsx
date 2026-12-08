@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { getSupabase } from "@/lib/supabase";
 import { safeNext } from "@/lib/auth-navigation";
 import { useAuth } from "./auth-provider";
+import { Turnstile } from "./turnstile";
 
 export function AuthForm({ initialMode = "login", compact = false, next = "/analyze" }: {
   initialMode?: "login" | "signup"; compact?: boolean; next?: string;
@@ -24,12 +25,15 @@ export function AuthForm({ initialMode = "login", compact = false, next = "/anal
   const [message, setMessage] = React.useState("");
   const [error, setError] = React.useState("");
   const id = React.useId();
+  const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim();
+  const [captchaToken, setCaptchaToken] = React.useState("");
+  const [captchaAttempt, setCaptchaAttempt] = React.useState(0);
 
   const emailReady = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const showPassword = mode !== "reset" && emailReady;
   const controlClass = compact ? "h-11 rounded-lg bg-background shadow-none" : "h-11 rounded-xl";
 
-  function changeMode(value: typeof mode) { setMode(value); setError(""); setMessage(""); }
+  function changeMode(value: typeof mode) { setMode(value); setError(""); setMessage(""); setCaptchaToken(""); setCaptchaAttempt(value => value + 1); }
   function callbackUrl() {
     return `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext(next))}`;
   }
@@ -46,7 +50,8 @@ export function AuthForm({ initialMode = "login", compact = false, next = "/anal
   }
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!emailReady || (mode !== "reset" && !password)) return;
+    if (busy || !emailReady || (mode !== "reset" && !password)) return;
+    if (siteKey && !captchaToken) { setError("Complete human verification to continue."); return; }
     setBusy(true); setError(""); setMessage("");
     try {
       const supabase = getSupabase();
@@ -54,24 +59,25 @@ export function AuthForm({ initialMode = "login", compact = false, next = "/anal
       if (mode === "reset") {
         const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
           redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent("/auth/update-password")}`,
+          captchaToken: captchaToken || undefined,
         });
         if (error) throw error;
         setMessage("If this email has an account, a password reset link will arrive shortly.");
       } else if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(), password,
-          options: { data: { full_name: name.trim() }, emailRedirectTo: callbackUrl() },
+          options: { data: { full_name: name.trim() }, emailRedirectTo: callbackUrl(), captchaToken: captchaToken || undefined },
         });
         if (error) throw error;
         if (data.session) router.replace(await completeSignIn(next));
         else setMessage("Check your email to confirm your account, then return here to sign in. Your guest analysis stays in this browser.");
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password, options: { captchaToken: captchaToken || undefined } });
         if (error) throw error;
         router.replace(await completeSignIn(next));
       }
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to sign in. Please try again."); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setCaptchaToken(""); setCaptchaAttempt(value => value + 1); }
   }
 
   return <div className={compact ? "space-y-4" : "space-y-5"}>
@@ -91,9 +97,10 @@ export function AuthForm({ initialMode = "login", compact = false, next = "/anal
       {mode === "signup" && <div className="space-y-1.5"><label htmlFor={`${id}-name`} className="text-xs font-medium">Name</label><Input id={`${id}-name`} autoComplete="name" required maxLength={100} value={name} onChange={e => setName(e.target.value)} placeholder="Your name" className={controlClass} /></div>}
       <div className="space-y-1.5"><label htmlFor={`${id}-email`} className="text-xs font-medium">Email address</label><Input id={`${id}-email`} type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@university.edu" className={controlClass} /></div>
       {showPassword && <div className="space-y-1.5"><div className="flex items-center justify-between"><label htmlFor={`${id}-password`} className="text-xs font-medium">Password</label>{mode === "login" && <button type="button" className="text-xs text-muted-foreground hover:text-primary" onClick={() => changeMode("reset")}>Forgot password?</button>}</div><Input id={`${id}-password`} type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} required minLength={mode === "signup" ? 8 : 1} value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "signup" ? "At least 8 characters" : "Enter your password"} className={controlClass} /></div>}
+      {siteKey && <Turnstile key={`${mode}-${captchaAttempt}`} siteKey={siteKey} onToken={setCaptchaToken} />}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {message && <p role="status" className="rounded-xl bg-primary/10 p-3 text-sm leading-6">{message}</p>}
-      <Button type="submit" disabled={busy || !emailReady || (mode !== "reset" && !password)} className={`h-11 w-full ${compact ? "rounded-lg shadow-sm" : "rounded-xl"}`}>{busy && <Loader2 className="size-4 animate-spin" />}{mode === "signup" ? "Create account" : mode === "reset" ? "Send reset link" : "Continue with email"}{!busy && <ArrowRight className="size-4" />}</Button>
+      <Button type="submit" disabled={busy || !emailReady || (mode !== "reset" && !password) || Boolean(siteKey && !captchaToken)} className={`h-11 w-full ${compact ? "rounded-lg shadow-sm" : "rounded-xl"}`}>{busy && <Loader2 className="size-4 animate-spin" />}{mode === "signup" ? "Create account" : mode === "reset" ? "Send reset link" : "Continue with email"}{!busy && <ArrowRight className="size-4" />}</Button>
     </form>
     <p className="text-center text-xs text-muted-foreground">{mode === "login" ? "New to BiblioNova? " : "Already have an account? "}<button className="font-medium text-foreground underline-offset-4 hover:underline" onClick={() => changeMode(mode === "login" ? "signup" : "login")}>{mode === "login" ? "Create an account" : "Sign in"}</button></p>
     {!compact && <div className="border-t border-border pt-4 text-center"><Link href={safeNext(next)} className="text-sm text-muted-foreground hover:text-foreground">Continue as a guest →</Link></div>}

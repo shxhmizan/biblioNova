@@ -51,6 +51,8 @@ import { CLUSTER_THEMES as SCIENCE_MAPPING_CLUSTER_LABELS } from "@/lib/mock/net
 import { MOCK_CHAT_PAIRS } from "@/lib/mock/chat";
 import { assignClustersByComponent } from "@/lib/graph-cluster";
 import { api, downloadAnalysisOverview } from "@/lib/api";
+import { FeatureLock } from "@/components/billing/feature-lock";
+import { usePlanAccess } from "@/lib/use-plan-access";
 import { useAuth } from "@/components/auth/auth-provider";
 import type {
   AgentEvent,
@@ -119,6 +121,7 @@ const TOUR_STEPS: TourStep[] = [
 export default function ResultsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
+  const access = usePlanAccess();
   const { user, ready } = useAuth();
   const { resolvedTheme } = useTheme();
   const mode: "light" | "dark" = resolvedTheme === "light" ? "light" : "dark";
@@ -221,7 +224,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
         sessionName={session.name}
         onSessionNameChange={handleRename}
         status={session.status}
-        right={<><DashboardTour steps={TOUR_STEPS} onStart={() => setViewMode("scroll")} /><Button variant="outline" size="sm" disabled={downloading} onClick={downloadOverview}><Download className="size-3.5" />{downloading ? "Preparing PDF…" : "Download overview PDF"}</Button></>}
+        right={<><DashboardTour steps={TOUR_STEPS} onStart={() => setViewMode("scroll")} /><Button variant="outline" size="sm" disabled={downloading || !access.has("reports")} onClick={downloadOverview}><Download className="size-3.5" />{downloading ? "Preparing PDF…" : "Download overview PDF"}</Button></>}
       />
       <SectionNav
         activeId={viewMode === "pages" ? currentSection : activeSection}
@@ -364,6 +367,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
         {/* Science Mapping */}
         {visible("science-mapping") && <section id="science-mapping" className="scroll-mt-24 space-y-4">
           <h2 className="text-lg font-semibold">Science Mapping</h2>
+          {!scienceMapping && access.ready && !access.has("science_mapping") && <FeatureLock title="Science mapping is locked" />}
           {!activated.has("science_mapping") || !scienceMapping ? (
             <NotRunPlaceholder
               reason={
@@ -433,6 +437,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
 
         {/* Semantic Clusters */}
         {visible("clusters") && <section id="clusters" className="scroll-mt-24 space-y-4">
+          {!textMining && access.ready && !access.has("text_mining") && <FeatureLock title="Semantic clustering is locked" />}
           <h2 className="text-lg font-semibold">Semantic Clusters</h2>
           {!activated.has("text_mining") || !textMining ? (
             <NotRunPlaceholder
@@ -486,7 +491,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
           <h2 className="text-lg font-semibold">Research Gaps &amp; Recommended Future Research</h2>
           <p className="text-sm text-muted-foreground">Explore each gap together with its proposed research direction and methodology.</p>
           {!insights ? (
-            <NotRunPlaceholder />
+            access.ready && !access.has("insights_reporting") ? <FeatureLock title="Research gaps and recommendations are locked" /> : <NotRunPlaceholder />
           ) : (
             <div className="space-y-3">
               {insights.gaps.map((gap, i) => (
@@ -503,7 +508,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
         {/* Report */}
         {visible("report") && <section id="report" className="scroll-mt-24 space-y-4">
           <h2 className="text-lg font-semibold">Report</h2>
-          <div className="surface-raised flex items-center gap-4 rounded-xl p-4">
+          {!access.has("reports") ? <FeatureLock title="Report generation is locked" /> : <div className="surface-raised flex items-center gap-4 rounded-xl p-4">
             <div className="flex size-14 shrink-0 items-center justify-center rounded-md border bg-muted text-muted-foreground">
               <FileText className="size-6" strokeWidth={1.5} />
             </div>
@@ -519,7 +524,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
               <FileText className="size-4" />
               Generate Chapters 1–2
             </Button>
-          </div>
+          </div>}
         </section>}
 
         {/* Activity Log — the full persisted event trace (agent starts/skips/
@@ -553,7 +558,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
         </nav>}
       </div>
 
-      <ChatDrawer sessionId={id} suggestedQuestions={MOCK_CHAT_PAIRS.map((p) => p.question)} />
+      {access.has("chat") ? <ChatDrawer sessionId={id} suggestedQuestions={MOCK_CHAT_PAIRS.map((p) => p.question)} /> : <div className="mx-auto max-w-7xl px-4"><FeatureLock title="AI research chat is locked" /></div>}
     </div>
   );
 }

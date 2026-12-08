@@ -8,6 +8,7 @@ import { getSupabase } from "@/lib/supabase";
 import { safeNext } from "@/lib/auth-navigation";
 import { clearReportDraftCache, hasUnsavedReportDrafts } from "@/lib/report-draft-storage";
 import { api } from "@/lib/api";
+import { communityRequest } from "@/lib/community";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AuthForm } from "./auth-form";
@@ -18,6 +19,8 @@ type AuthContextValue = {
   openSignIn: (sessionId?: string) => void;
   completeSignIn: (next?: string) => Promise<string>;
   signOut: () => Promise<void>;
+  profilePhoto: string | null;
+  refreshProfilePhoto: () => void;
 };
 const AuthContext = React.createContext<AuthContextValue | null>(null);
 const PENDING_SAVE = "biblionova-pending-save";
@@ -36,6 +39,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [savingSession, setSavingSession] = React.useState(false);
   const [notice, setNotice] = React.useState("");
+  const [photo, setPhoto] = React.useState<{ owner: string; url: string } | null>(null);
+  const [photoRevision, refreshProfilePhoto] = React.useReducer(n => n + 1, 0);
+  const profilePhoto = photo?.owner === user?.id ? photo?.url ?? null : null;
+
+  React.useEffect(() => {
+    const owner = user?.id;
+    if (!owner) return;
+    let active = true;
+    let url: string | undefined;
+    communityRequest("/account/photo").then(response => response.blob()).then(blob => {
+      if (!active) return;
+      url = URL.createObjectURL(blob);
+      setPhoto({ owner, url });
+    }).catch(() => { if (active) setPhoto(null); });
+    return () => { active = false; if (url) URL.revokeObjectURL(url); };
+  }, [user?.id, photoRevision]);
 
   React.useEffect(() => {
     const supabase = getSupabase();
@@ -106,7 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.location.assign("/analyze");
   }
 
-  return <AuthContext.Provider value={{ user, ready, openSignIn, completeSignIn, signOut }}>
+  return <AuthContext.Provider value={{ user, ready, openSignIn, completeSignIn, signOut, profilePhoto, refreshProfilePhoto }}>
     {children}
     {notice && <div role="status" className="surface-raised fixed bottom-20 left-1/2 z-50 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-4 rounded-xl p-4 text-sm md:bottom-6">{notice}<Button variant="ghost" size="icon-sm" aria-label="Dismiss notification" onClick={() => setNotice("")}><X /></Button></div>}
     {ready && !user && !dismissed && !dialogOpen && pathname === "/analyze" && (

@@ -1,4 +1,5 @@
 "use client";
+import { AnalysisPlanNotice } from "@/components/billing/analysis-plan-notice";
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -80,6 +81,7 @@ export default function EditSessionPage({ params }: { params: Promise<{ id: stri
     <Topbar breadcrumb={[{ label: "Sessions", href: "/sessions" }, { label: "Edit draft" }]} status={draft ? "uploaded" : undefined} />
     <div className="mx-auto max-w-4xl space-y-6 px-5 py-10 md:px-10">
       <header><p className="font-editorial text-sm font-semibold tracking-widest text-primary">Draft session</p><h1 className="mt-2 text-3xl font-semibold tracking-tight">Continue your research brief</h1><p className="mt-2 text-sm text-muted-foreground">Edit your dataset and goal, save for later, or start analysis.</p></header>
+      <AnalysisPlanNotice />
       {error && <div role="alert" className="rounded-xl border border-destructive/30 p-4 text-sm text-destructive">{error}</div>}
       {!draft ? error ? <LinkButton href="/sessions" variant="outline">Back to Sessions</LinkButton> : <p role="status">Loading draft…</p> : <>
         <fieldset disabled={busy} className="space-y-5 disabled:opacity-70">

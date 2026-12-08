@@ -184,11 +184,11 @@ export default function ProposalWorkspace() {
           {state.brief.working_title || "Research proposal"}
         </h1>
         <p className="text-sm text-muted-foreground">
-          Chapters 1–2 (historical Chapter 3 preserved) · {state.analysis_name} · Revision {project.revision} ·
+          Chapters 1–3 · APA 7 · {state.analysis_name} · Revision {project.revision} ·
           Saved {new Date(project.updated_at).toLocaleString()}
         </p>
         <p className="text-xs text-muted-foreground">
-          Budget ${project.budget.limit_usd.toFixed(2)} · Charged or
+          {project.budget.limit_usd === null ? "No spending limit" : `Budget $${project.budget.limit_usd.toFixed(2)}`} · Charged or
           conservatively accounted ${project.budget.spent_usd.toFixed(4)} ·
           Reserved ${project.budget.reserved_usd.toFixed(4)}. Actual and
           estimated usage are identified in each job.
@@ -237,8 +237,8 @@ export default function ProposalWorkspace() {
         />
         <span>
           I agree to send the selected brief, metadata and relevant passages to
-          the configured external model provider. Generation uses the report
-          budget. Manual writing and deterministic exports do not call a model.
+          the configured external model provider. API usage is billed by the provider.
+          Manual writing and deterministic exports do not call a model.
         </span>
       </label>
       {(stage === "direction" || stage === "brief") && (
@@ -503,10 +503,10 @@ export default function ProposalWorkspace() {
               {sectionItem?.guidance}
             </p>
             <Button
-              disabled={section.startsWith("3.") || busy || editing || !consent || !state.approvals.outline}
+              disabled={busy || editing || !consent || !state.approvals.outline}
               onClick={() => enqueue("section", { section_id: section })}
             >
-              {section.startsWith("3.") ? "Legacy Chapter 3 — AI generation unavailable" : "Generate section suggestion"}
+              Generate section suggestion
             </Button>
             {state.sections[section]?.needs_review && (
               <Button
@@ -574,7 +574,7 @@ export default function ProposalWorkspace() {
               </Button>
               <Button
                 variant="outline"
-                disabled={section.startsWith("3.") || busy || !consent}
+                disabled={busy || !consent}
                 onClick={() => enqueue("review", { section_id: section })}
               >
                 Advisory model review

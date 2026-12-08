@@ -1,4 +1,6 @@
 "use client";
+import { FeatureLock } from "@/components/billing/feature-lock";
+import { usePlanAccess } from "@/lib/use-plan-access";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,6 +16,7 @@ import {
 
 export default function ReportGeneration() {
   const router = useRouter();
+  const access = usePlanAccess();
   const [projects, setProjects] = React.useState<ProjectSummary[]>([]);
   const [analyses, setAnalyses] = React.useState<AnalysisChoice[]>([]);
   const [selected, setSelected] = React.useState("");
@@ -42,6 +45,7 @@ export default function ReportGeneration() {
   }, []);
   const analysis = analyses.find((a) => a.id === selected);
   async function create() {
+    if (!access.has("reports")) return;
     setBusy(true);
     setError("");
     try {
@@ -72,9 +76,10 @@ export default function ReportGeneration() {
   return (
     <div className="mx-auto max-w-4xl px-5 py-8 md:px-8 md:py-12">
       <PageHeading title={<>Research <em>reports</em></>} description="Turn a completed analysis into an evidence-grounded proposal." />
+      {access.ready && !access.has("reports") && <FeatureLock title="Report generation requires Researcher or Lab" />}
       {error && <p role="alert" className="mb-5 rounded-2xl border border-destructive/40 bg-destructive/5 p-4 text-sm">{error}</p>}
       {!ready && !error && <p role="status" className="py-10 text-sm text-muted-foreground">Loading your analyses and saved reports…</p>}
-      {ready && analyses.length === 0 && (
+      {ready && access.has("reports") && analyses.length === 0 && (
         <section className="surface-raised rounded-3xl p-8 text-center">
           <BookOpen className="mx-auto mb-4 size-8 text-primary" />
           <h2 className="text-lg font-semibold">Start with an analysis</h2>
@@ -82,7 +87,7 @@ export default function ReportGeneration() {
           <Link className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-primary" href="/analyze">Go to analysis <ArrowRight className="size-4" /></Link>
         </section>
       )}
-      {ready && analyses.length > 0 && (
+      {ready && access.has("reports") && analyses.length > 0 && (
         <form className="surface-raised space-y-6 rounded-3xl p-5 md:p-8" onSubmit={(e) => { e.preventDefault(); void create(); }}>
           <div>
             <div className="mb-3 flex items-center gap-2 text-xs font-medium text-primary"><Sparkles className="size-4" /> Chapters 1–2 · Introduction & literature review</div>

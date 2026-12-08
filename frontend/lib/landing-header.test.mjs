@@ -12,7 +12,7 @@ test("landing navigation preserves sign-in and closes disclosures on links, Esca
   const events = new Map();
   const windowEvents = new Map();
   const sections = [
-    { bounds: { top: -1000, bottom: 76 }, dataset: { navTone: "dark" }, getBoundingClientRect() { return this.bounds; } },
+    { bounds: { top: -1000, bottom: 76 }, dataset: { navTone: "dark", hero: "" }, getBoundingClientRect() { return this.bounds; } },
     { bounds: { top: 76, bottom: 1200 }, dataset: { navTone: "light" }, getBoundingClientRect() { return this.bounds; } },
   ];
   const menus = [0, 1].map(() => ({ open: true, focused: false, removeAttribute() { this.open = false; }, querySelector() { return { focus: () => { this.focused = true; } }; } }));
@@ -37,14 +37,17 @@ test("landing navigation preserves sign-in and closes disclosures on links, Esca
   const tree = context.exports.LandingHeader();
   frame();
   assert.equal(header.dataset.tone, "light", "recognise a restored light section even with a small gap below the navbar");
+  assert.equal(header.dataset.overHero, "false");
   sections[0].bounds = { top: 72, bottom: 1000 };
   sections[1].bounds = { top: 1000, bottom: 2000 };
   windowEvents.get("pageshow")(); frame();
   assert.equal(header.dataset.tone, "dark");
+  assert.equal(header.dataset.overHero, "true", "opening section uses a transparent navigation background");
   sections[0].bounds = { top: -1000, bottom: 76 };
   sections[1].bounds = { top: 76, bottom: 1200 };
   windowEvents.get("hashchange")(); frame();
   assert.equal(header.dataset.tone, "light");
+  assert.equal(header.dataset.overHero, "false", "restore a readable background on later sections");
   const html = renderToStaticMarkup(tree);
   assert.match(html, /aria-label="Main navigation"/);
   assert.match(html, /aria-label="Mobile navigation"/);
