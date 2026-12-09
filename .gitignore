@@ -30,7 +30,8 @@ docker-compose.override.yml
 .vscode/
 .idea/
 
-# Local agent skills
+# Local agent settings and skills
+.claude/
 .agents/skills/
 
 # Alembic local
